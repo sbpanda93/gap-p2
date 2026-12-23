@@ -75,19 +75,24 @@ const target=150, targetText=(target/100).toFixed(2)+'%', symbols={O:'🟢',E:'�
 function above(n,p){return BigInt(n)*10000n>BigInt(p)*3600n*BigInt(target)}
 function verdict(n,p){return p?(above(n,p)?'Above target':'Within target'):'No production'}
 function assessment(n,p){return pct(n,p)+' · '+verdict(n,p)}
-const cats={O:'Operational',E:'Electrical & Instrumentation (E&I)',M:'Mechanical'},plants=[3,4,5],hours={A:6,B:14,C:22},periods={A:'06:00 – 14:00',B:'14:00 – 22:00',C:'22:00 – 06:00 (+1 day)'},sources=new Map([[0,'Reversing Flap'],[1,'TH'],[5,'Cooler – Paste'],[4,'Cooler – Dry Mix']]);
+const cats={O:'Operational',E:'Electrical & Instrumentation (E&I)',M:'Mechanical'},plants=[3,4,5],hours={C:22,A:6,B:14},periods={A:'06:00 – 14:00',B:'14:00 – 22:00',C:'Previous day 22:00 to 06:00'},sources=new Map([[0,'Reversing Flap'],[1,'TH'],[5,'Cooler – Paste'],[4,'Cooler – Dry Mix']]);
 // Legacy TH origins share one display and validation code. Keep the original records intact.
 const sourceId = type => type===2||type===3 ? 1 : type;
 const hh=s=>s.length===5?s+':00':s,seconds=t=>{if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t))return NaN;let [h,m,s]=hh(t).split(':').map(Number);return (h*3600+m*60+s-hours[shift]*3600+86400)%86400};
 const cents=s=>{s=String(s).trim();if(!/^\d{1,5}(\.\d{1,2})?$/.test(s))return NaN;let [a,b='']=s.split('.');return Number(a)*100+Number(b.padEnd(2,'0'))};
 // Integer mass unit = 1/360000 MT. One second at 0.01 TPH equals one unit.
 const half=(n,d)=>Number((BigInt(n)*2n+BigInt(d))/(2n*BigInt(d))),fmt=n=>Math.floor(n/100)+'.'+String(n%100).padStart(2,'0'),mt=n=>fmt(half(n,3600)),pct=(n,p)=>p?fmt(half(BigInt(n)*10000n,BigInt(p)*3600n))+'%':'—',dur=p=>seconds(p.end)-seconds(p.start),mass=p=>p.type?cents(p.qty)*3600:cents(p.rate)*dur(p),weight=e=>sum(e.parts.map(mass)),rejected=r=>sum(r.list.map(weight)),fresh=()=>({list:[],prod:0,closed:false,by:''});
-const now=new Date(Date.now()+19800000),hour=now.getUTCHours();
-let date=new Date(+now-(hour<6?86400000:0)).toISOString().slice(0,10),shift=hour<6||hour>=22?'C':hour<14?'A':'B',plant=3,view='entry',db={},timer;
+function activeShift(ms=Date.now()){
+ const local=new Date(ms+19800000),h=local.getUTCHours();
+ return {date:new Date(+local+7200000).toISOString().slice(0,10),shift:h<6||h>=22?'C':h<14?'A':'B'}
+}
+// Sheets keys remain the shift start date for compatibility with existing records.
+function startDay(d,s){return s==='C'?new Date(Date.parse(d+'T00:00:00Z')-86400000).toISOString().slice(0,10):d}
+let {date,shift}=activeShift(),followClock=true,plant=3,view='entry',db={},timer;
 const id=()=>date+shift,rec=(n=plant)=>db[id()][n],rows=()=>plants.map(rec),total=()=>sum(rows().map(rejected)),production=()=>sum(rows().map(r=>r.prod)),day=()=>new Date(date+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 let revisions={},saved={},busy=false,sequence=0,available=false,operatorName='';
 
-function api(d,s,body){return rpc(body?"write":"read",body?{d,s,body}:{d,s})}
+function api(d,s,body){d=startDay(d,s);return rpc(body?"write":"read",body?{d,s,body}:{d,s})}
 async function readShift(d,s){
  const records={3:fresh(),4:fresh(),5:fresh()},rev={3:0,4:0,5:0};
  for(const row of await api(d,s)){records[row.plant]=row.payload;rev[row.plant]=row.revision}
@@ -97,6 +102,7 @@ function setBusy(state){busy=state;document.querySelector('main').inert=state;$(
 function notice(t){$('note').textContent=t}
 async function refresh(quiet=false){
  if(!identity?.name||busy||$('dlg').open)return;
+ if(followClock){const x=activeShift();if(x.date!==date||x.shift!==shift){date=x.date;shift=x.shift;quiet=false}}
  const pass=++sequence;
  if(!quiet){available=false;$('content').innerHTML='<div class="empty">Loading shared shift…</div>';$('hero').hidden=true;notice('Connecting…');render()}
  try{
@@ -164,9 +170,9 @@ function detailHTML(e){return details(e).map((s,i)=>'<small'+(!i&&s.startsWith('
 function line(p){return sources.get(sourceId(p.type))+' · '+hh(p.start)+(p.type?'':' – '+hh(p.end)+' · '+dur(p)+' s × '+fmt(cents(p.rate))+' TPH')+' · '+mt(mass(p))+' MT'}
 function render(){
 
-$('date').value=date;$('subtitle').textContent='Green Anode Plant   /   Shift '+shift+'   ·   '+periods[shift]+' IST';
+$('date').value=date;$('subtitle').textContent='Production date: '+day()+'   /   Shift '+shift+'   ·   '+periods[shift]+' IST';
 for(let v of ['entry','report'])$(v).className=v===view?'on':'';
-$('shifts').innerHTML=Object.keys(hours).map(s=>'<button aria-label="Shift '+s+'" class="'+(s===shift?'on':'')+'" onclick="shift=\''+s+'\';refresh()">'+s+' Shift</button>').join('');
+$('shifts').innerHTML=Object.keys(hours).map(s=>'<button aria-label="Shift '+s+'" class="'+(s===shift?'on':'')+'" onclick="followClock=false;shift=\''+s+'\';refresh()">'+s+' Shift</button>').join('');
 $('xls').disabled=!available;if(!available)return;let rr=rows(),count=rr.filter(r=>r.closed).length,t=total(),prod=production(),full=count===3,rate=full?pct(t,prod):'—',over=prod&&above(t,prod);
 $('hero').innerHTML=[['Paste rejected',mt(t)+' <span>MT</span>',sum(rr.map(r=>r.list.length))+(sum(rr.map(r=>r.list.length))===1?' incident':' incidents')+(full?'':' · incl. drafts')],['Paste production',fmt(prod)+' <span>MT</span>','Submitted plants'],['Rejection rate',rate,full&&prod?'<span class="'+(over?'warn':'ok')+'">'+(over?'Above':'Within')+' target · '+targetText+'</span>':'Target ≤ '+targetText+''],['Plants submitted',count+' <span>/ 3</span>',full?'Shift complete':(3-count)+' awaiting submission']].map(([a,b,c],i)=>'<div class="metric"><div>'+icon(paths[i])+a+'</div><b>'+b+'</b><small>'+c+'</small></div>').join('');
 if(view==='report'){drawReport();return}
@@ -176,7 +182,7 @@ $('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n
 '<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Enter total paste production when submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div></section>';
 }
 function showReport(){view='report';render()}
-$('report').onclick=showReport;$('entry').onclick=()=>{view='entry';render()};$('date').onchange=e=>{if(e.target.value)date=e.target.value;refresh()};
+$('report').onclick=showReport;$('entry').onclick=()=>{view='entry';render()};$('date').onchange=e=>{if(e.target.value){followClock=false;date=e.target.value}else followClock=true;refresh()};
 function openForm(title,html,action,handler){
 $('submit').onclick=null;$('submit').type='submit';$('submit').disabled=false;$('cancel').hidden=false;$('cancel').textContent='Cancel';
 $('title').textContent=title;$('sub').textContent='GAP '+plant+' · '+day()+' · '+shift+' shift · '+periods[shift];$('body').innerHTML=html;$('summary').textContent='';$('err').textContent='';$('submit').textContent=action;$('form').onsubmit=e=>{e.preventDefault();handler()};$('dlg').showModal();$('body').scrollTop=0}
@@ -288,7 +294,7 @@ function exportMenu(){
  let label=$('submit').textContent;
  setBusy(true);$('submit').textContent='Preparing…';
  try{
- const list=$('period').value==='one'?[shift]:['A','B','C'];
+ const list=$('period').value==='one'?[shift]:['C','A','B'];
  const data=await Promise.all(list.map(s=>readShift(date,s)));
  const blob=workbook(list,data);
  const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='GAP-P2-Rejection-'+date+'-'+(list.length===1?shift:'All-Shifts')+'.xlsx';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000);$('dlg').close();toast('Excel workbook prepared')
@@ -316,7 +322,7 @@ function workbook(list,data){
  gs.forEach((g,x)=>g.forEach((p,y)=>map.set(p,[x+1,y+1])));
  incidents.push([...base,e.by,e.reason,gs.length,sum(gs.flat().map(dur)),...[0,1,5,4].map(x=>qty(sum(e.parts.filter(p=>sourceId(p.type)===x).map(mass)))),qty(weight(e)),status(r)]);
  for(const p of e.parts){
- const time=t=>num((Date.parse(date+'T00:00:00Z')/86400000)+25569+hours[s]/24+seconds(t)/86400,5);
+ const time=t=>num((Date.parse(startDay(date,s)+'T00:00:00Z')/86400000)+25569+hours[s]/24+seconds(t)/86400,5);
  detail.push([...base,sources.get(sourceId(p.type)),...(map.get(p)||[null,null]),time(p.start),p.type?null:time(p.end),p.type?null:dur(p),p.type?null:num(Number(p.rate)),qty(mass(p)),e.by,status(r)])
  }
  })
@@ -437,7 +443,7 @@ function gate(first=false,note=''){
 }
 async function enter(result){
  if(!result.user||!result.token)return gate(false,'Sign in again.');
- identity=result.user;sessionKey=result.token;operatorName=identity.name;
+ followClock=true;identity=result.user;sessionKey=result.token;operatorName=identity.name;
  $('gate').hidden=true;$('gate').innerHTML='';$('main').hidden=$('links').hidden=false;
  $('user').textContent=operatorName+' · '+identity.role;$('manage').hidden=!identity.admin;
  await refresh()
