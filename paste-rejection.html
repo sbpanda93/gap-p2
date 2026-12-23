@@ -55,6 +55,8 @@
 @media print{#gate,.pwField,.accessCode{display:none!important}}
 
 
+.saveLine{display:block;margin-top:4px;font-size:13px;font-weight:600;color:#35617b}.saveLine.confirmed{color:#006449}.saveLine.uncertain{color:#943c00}.plants button.on .saveLine{color:inherit}.plants button .saveLine{white-space:normal;line-height:1.35}.plants button small{white-space:normal}
+@media(max-width:740px){.plants button .saveLine{font-size:12px}.plants button{min-width:0}.plants .spread{justify-items:start}}
 </style></head><body>
 <header><div class="head"><img alt="Vedanta Aluminium" src="./logo.png"><div class="brand">GAP P2</div><span class="demo">Register</span><nav id="links" hidden><button id="entry">Shift register</button><button id="report">Shift report</button></nav></div></header>
 <section class="panel" id="gate">Loading the register…</section><main hidden id="main"><div class="spread member"><span id="user"></span><div class="tools"><a href="./">Dashboard</a><button class="link" id="manage" hidden onclick="manage()">Manage users</button><button class="link" id="profile" onclick="profile()">My profile</button><button class="link" id="exit">Sign out</button></div></div>
@@ -99,21 +101,21 @@ async function refresh(quiet=false){
  if(!quiet){available=false;$('content').innerHTML='<div class="empty">Loading shared shift…</div>';$('hero').hidden=true;notice('Connecting…');render()}
  try{
  const x=await readShift(date,shift);if(pass!==sequence||busy||$('dlg').open)return;
- const changed=!available||JSON.stringify(revisions)!==JSON.stringify(x.rev);
- db[id()]=x.records;revisions=x.rev;saved=structuredClone(x.records);available=true;$('hero').hidden=false;
+ const changed=syncFailed||unconfirmed.size||!available||JSON.stringify(revisions)!==JSON.stringify(x.rev);
+ syncFailed=false;unconfirmed.clear();db[id()]=x.records;revisions=x.rev;saved=structuredClone(x.records);available=true;$('hero').hidden=false;
  if(changed||!quiet)render();notice('Synced '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'})+' IST · Registered users only.')
- }catch(e){if(pass!==sequence)return;notice('Sync failed. Use Refresh before editing.');if(!available)$('content').innerHTML='<div class="panel empty">'+esc(e.message)+' <button onclick="refresh()">Retry</button></div>'}
+ }catch(e){if(pass!==sequence)return;syncFailed=true;if(available)render();notice('Sync failed. Use Refresh before editing.');if(!available)$('content').innerHTML='<div class="panel empty">'+esc(e.message)+' <button onclick="refresh()">Retry</button></div>'}
 }
 async function done(msg){
  if(busy)return;
  ++sequence;const input=rec();db[id()][plant]=structuredClone(saved[plant]);
- setBusy(true);const label=$('submit').textContent;$('submit').textContent='Saving…';notice('Saving…');
+ writing=plant;render();setBusy(true);const label=$('submit').textContent;$('submit').textContent='Saving…';notice('Saving…');
  try{
  const result=await api(date,shift,{plant,revision:revisions[plant],record:input});
- saved[plant]=structuredClone(result.record);db[id()][plant]=result.record;revisions[plant]=result.revision;
+ writing=0;unconfirmed.delete(plant);saved[plant]=structuredClone(result.record);db[id()][plant]=result.record;revisions[plant]=result.revision;
  if($('dlg').open){if($('by'))operatorName=$('by').value.trim();$('dlg').close()}
  render();notice('Saved to Google Sheets · Registered users only.');toast(msg)
- }catch(e){let t='Save not confirmed. '+e.message;notice(t);if($('dlg').open)error(t);else toast(t)}
+ }catch(e){writing=0;if(!identity)return;unconfirmed.add(plant);render();let t='Save not confirmed. '+e.message;notice(t);if($('dlg').open)error(t);else toast(t)}
  finally{setBusy(false);$('submit').textContent=label}
 }
 $('dlg').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
@@ -124,6 +126,13 @@ function reopen(){if(confirm('Reopen GAP '+plant+' for all users? Submit again a
 
 function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3600)}
 function status(r){return r.closed?(r.list.length?'Submitted':'NIL'):r.list.length?'Draft':'Pending'}
+let syncFailed=false,writing=0;const unconfirmed=new Set();
+function saveLine(n){
+ const count=rec(n).list.length;
+ const label=writing===n?'Saving…':unconfirmed.has(n)?'Save unconfirmed':syncFailed?'Sync failed':revisions[n]>0?'Saved':'No saved record';
+ const style=unconfirmed.has(n)||syncFailed?'uncertain':revisions[n]>0?'confirmed':'';
+ return '<span class="saveLine '+style+'">'+count+(count===1?' incident':' incidents')+' · '+label+'</span>'
+}
 function pill(r){return '<span class="pill '+(r.closed?(r.list.length?'green':'sky'):r.list.length?'amber':'')+'">'+status(r)+'</span>'}
 // A new flap run starts after a pause. Existing adjoining TPH segments remain one run.
 function runs(parts){
@@ -159,10 +168,10 @@ $('date').value=date;$('subtitle').textContent='Green Anode Plant   /   Shift '+
 for(let v of ['entry','report'])$(v).className=v===view?'on':'';
 $('shifts').innerHTML=Object.keys(hours).map(s=>'<button aria-label="Shift '+s+'" class="'+(s===shift?'on':'')+'" onclick="shift=\''+s+'\';refresh()">'+s+' Shift</button>').join('');
 $('xls').disabled=!available;if(!available)return;let rr=rows(),count=rr.filter(r=>r.closed).length,t=total(),prod=production(),full=count===3,rate=full?pct(t,prod):'—',over=prod&&above(t,prod);
-$('hero').innerHTML=[['Paste rejected',mt(t)+' <span>MT</span>',sum(rr.map(r=>r.list.length))+(full?' incidents':' incidents · incl. drafts')],['Paste production',fmt(prod)+' <span>MT</span>','Submitted plants'],['Rejection rate',rate,full&&prod?'<span class="'+(over?'warn':'ok')+'">'+(over?'Above':'Within')+' target · '+targetText+'</span>':'Target ≤ '+targetText+''],['Plants submitted',count+' <span>/ 3</span>',full?'Shift complete':(3-count)+' awaiting submission']].map(([a,b,c],i)=>'<div class="metric"><div>'+icon(paths[i])+a+'</div><b>'+b+'</b><small>'+c+'</small></div>').join('');
+$('hero').innerHTML=[['Paste rejected',mt(t)+' <span>MT</span>',sum(rr.map(r=>r.list.length))+(sum(rr.map(r=>r.list.length))===1?' incident':' incidents')+(full?'':' · incl. drafts')],['Paste production',fmt(prod)+' <span>MT</span>','Submitted plants'],['Rejection rate',rate,full&&prod?'<span class="'+(over?'warn':'ok')+'">'+(over?'Above':'Within')+' target · '+targetText+'</span>':'Target ≤ '+targetText+''],['Plants submitted',count+' <span>/ 3</span>',full?'Shift complete':(3-count)+' awaiting submission']].map(([a,b,c],i)=>'<div class="metric"><div>'+icon(paths[i])+a+'</div><b>'+b+'</b><small>'+c+'</small></div>').join('');
 if(view==='report'){drawReport();return}
 let r=rec(),locked=r.closed;
-$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small></button>').join('')+'</div><section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(plant===5?3700:3750)+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>')+'</div></div>'+
+$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small>'+saveLine(n)+'</button>').join('')+'</div><section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(plant===5?3700:3750)+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>')+'</div></div>'+
 (r.list.length?'<div class="row labels"><div>Time & source</div><div>Category</div><div>Reason for rejection</div><div class="amt">Qty (MT)</div><div></div></div>'+r.list.map((e,i)=>'<div class="row"><div class="when"><b>'+hh(e.parts[0].start)+'</b><small>'+[...new Set(e.parts.map(p=>sources.get(sourceId(p.type))))].join(' + ')+'</small>'+rowTime(e,i,locked)+'</div><div class="cat"><span class="pill '+e.cat+'">'+cats[e.cat]+'</span></div><p>'+esc(e.reason)+'</p><b class="amt">'+mt(weight(e))+'</b><button class="icon" aria-label="'+(locked?'View':'Edit')+' incident '+(i+1)+'" onclick="incident('+i+')">'+(locked?icon('M2 12Q12 -2 22 12Q12 26 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0') :edit)+'</button></div>').join(''):'<div class="empty"><h3>'+(locked?'NIL rejection confirmed':'No rejection recorded')+'</h3>'+(locked?'Submitted by '+esc(r.by):'Add an incident or confirm NIL for this plant.')+'</div>')+
 '<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Enter total paste production when submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div></section>';
 }
@@ -263,7 +272,7 @@ html+='<div class="'+c+'">'+esc(label)+'<b>'+value+'</b></div>'
 html+='</div>';
 for(const n of plants){
 let r=rec(n),title='GAP '+n+' · '+status(r)+(r.closed||r.list.length?' · '+mt(rejected(r))+' MT':'');
-lines.push('',title);html+='<section class="rplant"><h3>'+title+'</h3>';
+lines.push('',title);html+='<section class="rplant"><h3>'+title+'</h3>'+saveLine(n);
 if(r.closed){let sub='Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · Submitted by '+r.by;lines.push(sub);html+='<div class="small">'+esc(sub)+'</div>'}
 r.list.forEach((e,i)=>{
 let detail=mt(weight(e))+' MT · '+e.by;
@@ -402,7 +411,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePasswor
 window.addEventListener('pagehide',hidePasswords);
 window.addEventListener('pageshow',e=>{if(e.persisted)gate()});
 function gate(first=false,note=''){
- ++sequence;identity=null;sessionKey='';db={};revisions={};saved={};available=false;operatorName='';plant=3;view='entry';
+ ++sequence;syncFailed=false;writing=0;unconfirmed.clear();identity=null;sessionKey='';db={};revisions={};saved={};available=false;operatorName='';plant=3;view='entry';
  if($('dlg').open)$('dlg').close();
  $('main').hidden=$('links').hidden=true;
  for(const id of ['content','hero','body','user','note','summary','sub','toast'])$(id).textContent='';
