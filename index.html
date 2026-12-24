@@ -15,7 +15,7 @@
 <body>
 <header><div><img src="logo.png" alt="Vedanta Aluminium"><time></time></div></header>
 <main>
-<section><small>JHARSUGUDA · ODISHA</small><h1>GAP P2 Dashboard</h1><p>Green Anode Plant · Operations</p><a style="display:inline-block;padding:12px 20px;color:#00345e;font-weight:700;border-radius:9px;margin-top:12px" href="./account.html">Sign in / Register</a></section>
+<section><small>JHARSUGUDA · ODISHA</small><h1>GAP P2 Dashboard</h1><p>Green Anode Plant · Operations</p><div id="profile" aria-live="polite"></div><a id="accountLink" style="display:inline-block;padding:12px 20px;color:#00345e;font-weight:700;border-radius:9px;margin-top:12px" href="./account.html">Sign in / Register</a> <button id="leave" hidden style="float:none;background:white;color:#00345e;padding:12px;border-radius:9px">Sign out</button></section>
 <div class="overview"><button id="reload">Refresh</button><h2>Paste rejection</h2><div class="meta" id="stamp" role="status">Loading production totals…</div><div class="grid" id="numbers"></div><div class="meta">Read-only · Rejected MT includes saved drafts. Production includes submitted plants only. Rates appear after all plants submit.</div></div>
 <h2>Shift registers</h2>
 <nav>
@@ -59,4 +59,23 @@ async function loadTotals(){
 }
 reload.onclick=loadTotals;loadTotals();setInterval(()=>{if(!document.hidden)loadTotals()},120000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadTotals()});
 </script>
-</body></html>
+<script>
+(()=>{
+const gapKey='gap.p2.session.v1';
+function gapRead(){try{const s=JSON.parse(sessionStorage.getItem(gapKey));if(s&&s.until>Date.now()&&typeof s.token==='string')return s;sessionStorage.removeItem(gapKey)}catch{}return null}
+const rpc=async(op,fields)=>{const r=await fetch('https://script.google.com/macros/s/AKfycbwnwu_IerdfPSOwamObd_NH8jUQ-n3ColH5ufIiA9Np-ZNxl6lFe46InKan3wK00r-yXg/exec',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({app:'gap-p2-v1',op,...fields})});const x=await r.json();if(!x.data)throw Error('Check your mobile and password or request help.');return x.data};
+async function api(method,q={}){const res=await fetch('https://script.google.com/macros/s/AKfycbyzddXMu028Md6TbXNIY99HA1ltUdiq38kDjOmL2nkGHLLkSiyEq_7jiXflhQ9nj12OiA/exec',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...q,app:'gap-access-v1',method})});const r=await res.json();if(!r.ok&&method==='access')throw Error(({SESSION:'Session expired. Sign in again.',DIRECTORY:'Directory unavailable. Retry in a moment.',BUSY:'Another change is saving. Retry shortly.',IDENTITY:'Profile changed. Refresh and verify the mobile number.',STALE:'This record has changed. Refresh and review the latest decision.',SETUP:'Account setup is incomplete or this mobile is already registered. Review the active profile.',SERVICE:'Service unavailable. Refresh to check the saved status before retrying.',INVALID:'Check the name, ID, roles and verification box.'})[r.code]||'Session or record unavailable. Refresh and try again.');if(!r.ok)throw Error('Unable to complete request. Check details or contact the administrator.');return r.data}
+const s=gapRead(),box=document.getElementById('profile'),link=document.getElementById('accountLink'),exit=document.getElementById('leave');
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+if(!s)return;
+box.textContent='Checking your profile…';exit.hidden=false;
+exit.onclick=async()=>{sessionStorage.removeItem(gapKey);box.textContent='Signed out';if(!s.token.startsWith('new.'))rpc('logout',{token:s.token}).catch(()=>{});location.replace('./')};
+setTimeout(()=>location.reload(),s.until-Date.now());
+api('access',{op:'list',token:s.token}).then(d=>{
+if(gapRead()?.token!==s.token)return;
+box.textContent='';const name=document.createElement('strong');name.style.cssText='display:block;margin-top:16px;font-size:21px';name.textContent=d.name;box.append(name,document.createTextNode(d.admin?'Universal admin':d.state));
+link.textContent=d.admin?'Manage users':'My account';
+document.querySelectorAll('nav a').forEach((card,i)=>{const key=['Paste','Permit','Key'][i],role=d.admin?'Admin':d.roles?.[key];card.querySelector('b').textContent=(role||'No unified role')+' · '+['Open Paste','Browser approval required','Key sign-in required'][i];if(i===0&&role&&!s.token.startsWith('new.'))card.href='./paste-rejection.html?from=dashboard'})
+}).catch(()=>{box.textContent='Profile unavailable. Open your account to retry.';link.textContent='My account'})
+})();
+</script></body></html>

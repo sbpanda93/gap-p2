@@ -499,11 +499,18 @@ function accountForm(title,html,button,handler){
 }
 $('exit').onclick=async()=>{
  if(busy)return;
- const signout=rpc('logout');gate();
+ const signout=rpc('logout');if(gapRead()?.token===sessionKey)sessionStorage.removeItem(gapKey);gate();
  try{await signout}catch{}
 };
 $('dlg').addEventListener('close',()=>{if(!$('dlg').open)$('body').innerHTML=''});
-gate();
+const gapKey='gap.p2.session.v1';
+function gapRead(){try{const s=JSON.parse(sessionStorage.getItem(gapKey));if(s&&s.until>Date.now()&&typeof s.token==='string')return s;sessionStorage.removeItem(gapKey)}catch{}return null}
+
+const shared=gapRead();
+if(shared&&!shared.token.startsWith('new.')&&new URLSearchParams(location.search).get('from')==='dashboard'){
+ sessionKey=shared.token;
+ rpc('me').then(({user})=>{if(gapRead()?.token!==shared.token||!user||user.pending||user.disabled)return gate();return enter({user,token:shared.token})}).catch(()=>gate(false,'Sign in to continue.'));
+}else gate();
 
 if(new URLSearchParams(location.search).get('check')==='1'){
  const status=document.createElement('p');
