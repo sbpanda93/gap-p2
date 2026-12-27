@@ -71,18 +71,115 @@ summary{cursor:pointer;font-weight:650}.trend{grid-template-columns:90px 1fr 92p
 #waText{font:15px/1.55 system-ui;background:#edf8f1;color:#153d35;padding:14px;margin:12px 0}
 @media(max-width:650px){.tri{grid-template-columns:1fr;gap:6px}.tri strong{display:inline;margin:0 8px;font-size:19px}.tri article{padding:10px}.runRow{grid-template-columns:1fr 1fr}.runRow button{justify-self:end}.filters{grid-template-columns:1fr 1fr}.filters select{width:100%}}
 @media print{#overview{display:none}}
-#custom>summary{padding:10px 0}#customXls{margin-top:16px}#during{margin:15px 0;background:#eff6fa;border-radius:12px;padding:14px}#during summary{color:#07598d}#during p{margin:12px 0}#custom [hidden]{display:none!important}</style></head><body>
+#custom>summary{padding:10px 0}#customXls{margin-top:16px}#during{margin:15px 0;background:#eff6fa;border-radius:12px;padding:14px}#during summary{color:#07598d}#during p{margin:12px 0}#custom [hidden]{display:none!important}.bdCard,.bdItem{padding:16px;border:1px solid #cbdde6;background:#fff;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}.bdTrack{height:10px;background:#07857e;position:relative;margin:12px 0 4px;border-radius:5px;overflow:hidden}.bdTrack i{position:absolute;height:100%;background:#ec861b}.bdItem p{margin:6px 0}.bdItem details{margin:10px 0}.bdCard small{color:#426176}#bdPreview{max-height:150px;overflow:auto}</style></head><body>
 <header><div class="head"><img alt="Vedanta Aluminium" src="./logo.png"><div class="brand">GAP P2</div><span class="demo">Register</span><nav id="links" hidden><button id="entry">Shift register</button><button id="report">Shift report</button></nav></div></header>
 <section id="overview" class="panel"></section><section class="panel" hidden id="gate"></section><main hidden id="main" style="scroll-margin-top:90px"><div class="spread member"><span id="user"></span><div class="tools"><a href="./">Dashboard</a><button class="link" id="manage" hidden onclick="manage()">Manage users</button><button class="link" id="profile" onclick="profile()">My profile</button><button class="link" id="exit">Sign out</button></div></div>
 <div class="spread top"><div><h1>Paste rejection</h1><div class="small" id="subtitle"></div></div>
 <div class="controls"><input id="date" type="date" min="2000-01-01" max="2099-12-31" aria-label="Production date"><div class="seg" id="shifts"></div></div></div>
 <div id="hero" class="hero"></div>
-<div class="spread access"><span><b>Google Sheets</b> · Registered users only</span><button class="primary" onclick="if(available)whatsappReport();else notice('Wait for shift data.')">WhatsApp report</button><button class="excel" id="xls" onclick="exportMenu()">Export Excel</button></div><div id="content"></div>
+<div class="spread access"><span><b>Google Sheets</b> · Registered users only</span><button class="primary" onclick="if(available)whatsappReport();else notice('Wait for shift data.')">WhatsApp report</button><button class="excel" id="xls" onclick="exportMenu()">Export Excel</button></div><div class="spread bdCard"><b>Common BD Register</b><div class="tools"><button onclick="bdList()">Search &amp; history</button><button onclick="bdEdit()">+ Log breakdown</button></div></div><div id="content"></div>
 <footer class="spread"><span id="note" role="status"></span><button id="sync">Refresh</button></footer>
 </main>
 <dialog id="dlg"><form id="form"><div class="bar spread"><div><h2 id="title"></h2><small id="sub"></small></div><button type="button" class="icon" id="x" aria-label="Close">✕</button></div><div class="body" id="body"></div><div class="bottom"><div id="err" class="error" role="alert"></div><div class="spread"><div id="summary" class="total"></div><div class="actions"><button type="button" id="cancel">Cancel</button><button id="submit" class="primary">Save incident</button></div></div></div></form></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
+function bdTime(t){return new Date(t+19800000).toISOString().slice(0,16)}
+function bdMs(t){return Date.parse(t+':00+05:30')}
+function bdStart(d,s){return bdMs(d+'T'+({C:'22',A:'06',B:'14'})[s]+':00')}
+function bdCalc(events,d,s,n,legacy,now){
+ const a=bdStart(d,s),b=a+28800000,parts=[],items=[];
+ for(const e of events){
+  if(e.voided||e.plant!==n)continue;
+  const x=bdMs(e.start),y=e.end?bdMs(e.end):now;
+  if(x>=b||y<=a)continue;
+  items.push(e);
+  if(y>x)parts.push({a:Math.max(a,x),b:Math.min(b,y),reason:e.equipment+' / '+e.reason})
+ }
+ for(const r of legacy)parts.push({a:a+r.a*1000,b:a+r.b*1000,reason:r.reason});
+ const merged=[];
+ for(const r of parts.sort((u,v)=>u.a-v.a)){
+  if(r.b<=r.a)continue;
+  const last=merged[merged.length-1];
+  if(last&&last.b>=r.a){last.b=Math.max(last.b,r.b);last.reason='Combined stoppages'}else merged.push({...r})
+ }
+ const clock=t=>new Date(t+19800000).toISOString().slice(11,19);
+ const stops=merged.map(r=>({start:clock(r.a),end:clock(r.b),reason:r.reason.slice(0,160)}));
+ const seconds=merged.reduce((v,r)=>v+(r.b-r.a)/1000,0);
+ return {items,stops,seconds,open:items.some(e=>!e.end)&&now<b,merged,overlap:parts.reduce((v,r)=>v+(r.b-r.a)/1000,0)-seconds}
+}
+function bdLegacy(r){return r?.run?.legacyStops||r?.run?.stops||[]}
+function bdKey(stops){return JSON.stringify(stops.map(x=>[x.start.slice(0,5),x.end.slice(0,5),x.start.slice(6)||'00',x.end.slice(6)||'00']))}
+let bdData=null,bdLog=[],bdNow=0;
+const bdDuration=sec=>Math.floor(sec/3600)+' h '+Math.floor(sec%3600/60)+' min'+(sec%60?' '+sec%60+' s':'');
+const bdLabel=t=>displayDate(t.slice(0,10))+' '+t.slice(11,16);
+function bdPanel(r){
+ const c=bdData.byPlant[plant],changed=r.closed&&bdKey(c.stops)!==bdKey(r.run?.stops||[]);
+ const a=bdStart(startDay(date,shift),shift);
+ return '<div class="bdCard"><div class="spread"><div><b>GAP '+plant+' · Breakdown '+bdDuration(c.seconds)+'</b><br><small>Running '+bdDuration(28800-c.seconds)+(c.open?' · Ongoing BD through '+bdTime(bdData.now).slice(11)+' IST · Provisional':' · Full shift basis')+'</small></div><div class="tools"><button onclick="bdDetails()">View BD details ('+(c.items.length+c.legacy.length)+')</button><button onclick="bdEdit()">+ Log BD</button></div></div><div class="bdTrack">'+c.merged.map(v=>'<i style="left:'+((v.a-a)/288000)+'%;width:'+((v.b-v.a)/288000)+'%"></i>').join('')+'</div><div class="spread"><small>'+timeBounds[shift][0]+'</small><small>Orange = downtime</small><small>'+timeBounds[shift][1]+'</small></div>'+
+ (changed?'<div class="orange">BD changed after submission. Saved production is unchanged. Review the details and reopen this shift to correct it.</div>':'')+
+ c.items.filter(x=>!x.end).map(e=>'<p><b>Ongoing · '+esc(e.equipment)+'</b> since '+bdLabel(e.start)+' <button onclick="bdEdit(bdData.byPlant[plant].items['+c.items.indexOf(e)+'],true)">Restore</button></p>').join('')+'</div>'
+}
+function bdInfo(c){
+ return '<b>Automatic BD · '+bdDuration(c.seconds)+'</b>'+(c.open?'<p class="orange">Plant down. Figures are provisional. Refresh at shift end before submitting.</p>':'')+(c.overlap?'<p>Overlap excluded · '+bdDuration(c.overlap)+'</p>':'')+c.stops.map(x=>'<p>'+x.start+' – '+x.end+' · '+esc(x.reason)+'</p>').join('')+(c.legacy.length?'<small>Includes previously saved shift stops.</small>':'')
+}
+function bdDetails(){
+ const c=bdData.byPlant[plant];
+ openForm('Breakdown deductions',bdInfo(c)+c.items.map((e,i)=>bdLine(e,'bdData.byPlant[plant].items['+i+']')).join('')+c.legacy.map(x=>'<p>Legacy shift entry · '+x.start+' – '+x.end+' · '+esc(x.reason)+'</p>').join('')+'<button type="button" onclick="bdList()">Open Common BD Register</button>','Done',()=>$('dlg').close())
+}
+function bdSplit(e){
+ if(!/^20[0-9]{2}-/.test(e.start))return "";
+ let x=bdMs(e.start),end=e.end?bdMs(e.end):bdNow,out=[];
+ while(x<end&&out.length<400){
+  const v=activeShift(x),next=Math.min(end,bdStart(startDay(v.date,v.shift),v.shift)+28800000);
+  out.push('<p>'+displayDate(v.date)+' · '+v.shift+' shift · '+bdDuration((next-x)/1000)+'</p>');x=next
+ }
+ return out.join('')+(x<end?'Additional shifts omitted from this preview.':'')
+}
+function bdLine(e,ref,history=false){
+ return '<div class="bdItem"><b>GAP '+e.plant+' · '+esc(e.equipment)+'</b> · '+(e.voided?'Voided':e.end?'Restored':'Ongoing')+'<p>'+bdLabel(e.start)+' → '+(e.end?bdLabel(e.end):'Open')+' · '+bdDuration(((e.end?bdMs(e.end):bdNow)-bdMs(e.start))/1000)+'</p><p>'+esc(e.reason)+'</p><small>'+esc(e.id.slice(0,11))+' · v'+e.rev+' · '+esc(e.by)+' · '+bdLabel(e.at)+'</small><details><summary>Shift split before overlap adjustment</summary>'+bdSplit(e)+'</details>'+(history?'':'<div class="tools">'+(e.end?'':'<button type="button" onclick="bdEdit('+ref+',true)">Restore</button>')+'<button type="button" onclick="bdEdit('+ref+')">Correct</button></div>')+'</div>'
+}
+async function bdList(){
+ if(busy||!identity)return;
+ ++sequence;setBusy(true);
+ try{
+  const data=await rpc('bdList');bdNow=data.now;bdLog=data.rows.reverse();
+  openForm('Common BD Register','<button type="button" onclick="bdEdit()">+ Log breakdown</button><label>Search equipment, reason, ID or CCR<input id="bdSearch" type="search"></label><div class="duo"><label>Plant<select id="bdP"><option value="">All plants</option>'+plants.map(n=>'<option value="'+n+'">GAP '+n+'</option>').join('')+'</select></label><label>Status<select id="bdState"><option>All</option><option>Ongoing</option><option>Restored</option><option>History</option></select></label></div><div class="duo"><label>From<input type="date" id="bdFrom"></label><label>Through<input type="date" id="bdTo"></label></div><div id="bdResults"></div>','Done',()=>$('dlg').close());
+  $('sub').textContent='All shifts · IST · Latest changes first';
+  function filter(){
+   const state=$('bdState').value,hist=state==='History',seen=new Set(),p=$('bdP').value,term=$('bdSearch').value.trim().toLowerCase(),from=$('bdFrom').value,to=$('bdTo').value;
+   const hits=bdLog.filter(e=>{
+    if(!hist&&(seen.has(e.id)||e.voided)){seen.add(e.id);return false}seen.add(e.id);
+    return (!p||+p===e.plant)&&(!from||!e.end||e.end>from+'T00:00')&&(!to||e.start.slice(0,10)<=to)&&(hist||state==='All'||(state==='Ongoing')===!e.end)&&[e.id,e.equipment,e.reason,e.by].join(' ').toLowerCase().includes(term)
+   });
+   $('bdResults').innerHTML='<p>'+hits.length+' matching '+(hist?'versions':'breakdowns')+(hits.length>100?' · Showing 100, narrow your search.':'')+'</p>'+hits.slice(0,100).map(e=>bdLine(e,'bdLog['+bdLog.indexOf(e)+']',hist)).join('')
+  }
+  for(const id of ['bdSearch','bdP','bdState','bdFrom','bdTo'])$(id).oninput=filter;
+  filter()
+ }catch(e){toast(e.message)}finally{setBusy(false)}
+}
+function bdEdit(old,restore=false){
+ if(busy||!identity)return;
+ const now=bdTime(Date.now()),e=old||{plant,start:now,end:'',equipment:'',reason:''};
+ const text=(id,label,v,max)=>'<label>'+label+'<input required id="'+id+'" maxlength="'+max+'" value="'+esc(v)+'"></label>';
+ openForm(restore?'Restore GAP '+e.plant:old?'Correct breakdown':'Log breakdown','<label>Plant<select id="bdPlant">'+plants.map(n=>'<option value="'+n+'" '+(n===e.plant?'selected':'')+'>GAP '+n+'</option>').join('')+'</select></label>'+text('bdEquipment','Equipment',e.equipment,50)+text('bdReason','Breakdown reason',e.reason,100)+'<label>Stopped at (IST)<input required type="datetime-local" id="bdStartTime" value="'+e.start+'"></label><label>Restored at (IST)'+(restore?'':' · Leave blank if ongoing')+'<input type="datetime-local" id="bdEndTime" '+(restore?'required':'')+' value="'+(restore?now:e.end)+'"></label><div id="bdPreview"></div><p>Enter the full event once. Check previously submitted shifts after corrections.</p>'+(old&&!restore&&(identity.admin||identity.role==='SI')?'<button type="button" class="danger" id="bdVoid">Void incorrect BD</button>':''),restore?'Confirm restoration':'Save breakdown',()=>save(false));
+ $('sub').textContent='Common BD Register · Across all shifts';
+ if(restore)for(const id of ['bdPlant','bdEquipment','bdReason','bdStartTime'])$(id).disabled=true;
+ const read=()=>({...e,plant:+$('bdPlant').value,start:$('bdStartTime').value,end:$('bdEndTime').value,equipment:$('bdEquipment').value,reason:$('bdReason').value});
+ function preview(){const v=read();bdNow=Math.floor(Date.now()/60000)*60000;$('bdPreview').innerHTML=v.start?'<b>Shift allocation · before overlap adjustment</b>'+bdSplit(v):''}
+ $('bdStartTime').oninput=$('bdEndTime').oninput=preview;preview();
+ if($('bdVoid'))$('bdVoid').onclick=()=>{if(confirm('Void this breakdown across all shifts? Its history will be retained.'))save(true)};
+ async function save(voided){
+  if(busy)return;
+  const event=voided?{...old,voided}:read();
+  if(event.end&&event.end<=event.start)return error('Restoration must be after the start.');
+  ++sequence;setBusy(true);error('Saving breakdown…');
+  try{await rpc('bdSave',{event});plant=event.plant;$('dlg').close();view='entry';toast('BD saved. Check affected shifts.')}
+  catch(e){error(e.message);return}finally{setBusy(false)}
+  await refresh()
+ }
+}
+
+
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),sum=a=>a.reduce((x,y)=>x+y,0),icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
 const plus=icon('M12 5v14M5 12h14'),edit=icon('M4 16l12-12 4 4-12 12H4zM14 6l4 4'),copy=icon('M9 8h11v13H9zM5 16H4V3h11v1'),printIcon=icon('M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6z'),paths=['M3 20V9l6 4V9l6 4 1-10h4l1 17z','M4 5h16M7 5v6l5 5 5-5V5M12 16v5','M5 19L19 5M7 5a2 2 0 1 0 .01 0M17 15a2 2 0 1 0 .01 0','M5 3h14v18H5zM8 12l3 3 5-6'];
 const target=150, targetText=(target/100).toFixed(2)+'%', symbols={O:'🟢',E:'🔵',M:'🟠'};
@@ -106,11 +203,12 @@ let {date,shift}=activeShift(),followClock=true,plant=3,view='entry',db={},timer
 const id=()=>date+shift,rec=(n=plant)=>db[id()][n],rows=()=>plants.map(rec),total=()=>sum(rows().map(rejected)),production=()=>sum(rows().map(r=>r.prod)),day=()=>new Date(date+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 let revisions={},saved={},busy=false,sequence=0,available=false,operatorName='';
 
-function api(d,s,body){d=startDay(d,s);return rpc(body?"write":"read",body?{d,s,body}:{d,s})}
-async function readShift(d,s){
+function api(d,s,body){d=startDay(d,s);return rpc(body?"bdWrite":"read",body?{d,s,body}:{d,s})}
+async function readShift(d,s,withBD=false){
+ const bd=withBD?await rpc("bdRead",{d:startDay(d,s),s}):null;
  const records={3:fresh(),4:fresh(),5:fresh()},rev={3:0,4:0,5:0};
- for(const row of await api(d,s)){records[row.plant]=row.payload;rev[row.plant]=row.revision}
- return {records,rev}
+ for(const row of bd?bd.shifts:await api(d,s)){records[row.plant]=row.payload;rev[row.plant]=row.revision}
+ return {records,rev,bd}
 }
 function setBusy(state){busy=state;document.querySelector('main').inert=state;$('form').inert=state}
 function notice(t){$('note').textContent=t}
@@ -120,9 +218,9 @@ async function refresh(quiet=false){
  const pass=++sequence;
  if(!quiet){available=false;$('content').innerHTML='<div class="empty">Loading shared shift…</div>';$('hero').hidden=true;notice('Connecting…');render()}
  try{
- const x=await readShift(date,shift);if(pass!==sequence||busy||$('dlg').open)return;
- const changed=syncFailed||unconfirmed.size||!available||JSON.stringify(revisions)!==JSON.stringify(x.rev);
- syncFailed=false;unconfirmed.clear();db[id()]=x.records;revisions=x.rev;saved=structuredClone(x.records);available=true;$('hero').hidden=false;
+ const x=await readShift(date,shift,true);if(pass!==sequence||busy||$('dlg').open)return;
+ const changed=JSON.stringify(bdData?.byPlant)!==JSON.stringify(x.bd.byPlant)||syncFailed||unconfirmed.size||!available||JSON.stringify(revisions)!==JSON.stringify(x.rev);
+ bdData=x.bd;bdNow=x.bd.now;syncFailed=false;unconfirmed.clear();db[id()]=x.records;revisions=x.rev;saved=structuredClone(x.records);available=true;$('hero').hidden=false;
  if(changed||!quiet)render();notice('Synced '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata'})+' IST · Registered users only.')
  }catch(e){if(pass!==sequence)return;syncFailed=true;if(available)render();notice('Sync failed. Use Refresh before editing.');if(!available)$('content').innerHTML='<div class="panel empty">'+esc(e.message)+' <button onclick="refresh()">Retry</button></div>'}
 }
@@ -202,9 +300,9 @@ $('xls').disabled=!available;if(!available)return;let rr=rows(),count=rr.filter(
 $('hero').innerHTML=[['Paste rejected',mt(t)+' <span>MT</span>',sum(rr.map(r=>r.list.length))+(sum(rr.map(r=>r.list.length))===1?' incident':' incidents')+(full?'':' · incl. drafts')],['Paste production',fmt(prod)+' <span>MT</span>','Submitted plants'],['Rejection rate',rate,full&&prod?'<span class="'+(over?'warn':'ok')+'">'+(over?'Above':'Within')+' target · '+targetText+'</span>':'Target ≤ '+targetText+''],['Plants submitted',count+' <span>/ 3</span>',full?'Shift complete':(3-count)+' awaiting submission']].map(([a,b,c],i)=>'<div class="metric"><div>'+icon(paths[i])+a+'</div><b>'+b+'</b><small>'+c+'</small></div>').join('');
 if(view==='report'){drawReport();return}
 let r=rec(),locked=r.closed;
-$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small>'+saveLine(n)+'</button>').join('')+'</div><section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(Math.round(defaults[plant]*100))+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':('<button onclick="editRun()">Plant details</button>'+(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>'))+'</div></div>'+(r.run&&!locked?'<div class="calcBox">Saved · BD '+r.run.bd/60+' min · Average weight '+(r.run.kg==null?'pending':r.run.kg+' kg')+' · Anodes '+(r.run.actual??'pending')+'</div>':'')+
+$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small>'+saveLine(n)+'</button>').join('')+'</div>'+bdPanel(r)+'<section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(Math.round(defaults[plant]*100))+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':('<button onclick="editRun()">Plant details</button>'+(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>'))+'</div></div>'+(r.run&&!locked?'<div class="calcBox">Saved · BD '+bdData.byPlant[plant].seconds/60+' min · Average weight '+(r.run.kg==null?'pending':r.run.kg+' kg')+' · Anodes '+(r.run.actual??'pending')+'</div>':'')+
 (r.list.length?'<div class="row labels"><div>Time & source</div><div>Category</div><div>Reason for rejection</div><div class="amt">Qty (MT)</div><div></div></div>'+r.list.map((e,i)=>'<div class="row"><div class="when"><b>'+hh(e.parts[0].start)+'</b><small>'+[...new Set(e.parts.map(p=>sources.get(sourceId(p.type))))].join(' + ')+'</small>'+rowTime(e,i,locked)+'</div><div class="cat"><span class="pill '+e.cat+'">'+cats[e.cat]+'</span></div><p>'+esc(e.reason)+'</p><b class="amt">'+mt(weight(e))+'</b><button class="icon" aria-label="'+(locked?'View':'Edit')+' incident '+(i+1)+'" onclick="incident('+i+')">'+(locked?icon('M2 12Q12 -2 22 12Q12 26 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0') :edit)+'</button></div>').join(''):'<div class="empty"><h3>'+(locked?esc(nilText(r)):'No rejection recorded')+'</h3>'+(locked?'Submitted by '+esc(r.by):'Add an incident or confirm NIL for this plant.')+'</div>')+
-'<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Enter average weight, anode count and breakdowns when submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div>'+(locked&&r.run?runSummary(r.run)+'<details style="padding:16px"><summary>Production details</summary>'+esc(r.run.kg)+' kg per anode<br>'+r.run.rates.concat(r.run.stops).map(x=>esc(x.start+' – '+x.end+' · '+(x.reason||x.tph+' TPH'))).join('<br>')+'<br>'+esc(r.run.remarks)+'</details>':'')+'</section>';
+'<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Verify automatic BD, average weight and anode count before submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div>'+(locked&&r.run?runSummary(r.run)+'<details style="padding:16px"><summary>Production details</summary>'+esc(r.run.kg)+' kg per anode<br>'+r.run.rates.concat(r.run.stops).map(x=>esc(x.start+' – '+x.end+' · '+(x.reason||x.tph+' TPH'))).join('<br>')+'<br>'+esc(r.run.remarks)+'</details>':'')+'</section>';
 }
 function showReport(){ $('main').scrollIntoView();view='report';render()}
 $('report').onclick=showReport;$('entry').onclick=()=>{view='entry';render();$('main').scrollIntoView()};$('date').onchange=e=>{if(e.target.value){followClock=false;date=e.target.value}else followClock=true;refresh()};
@@ -278,7 +376,7 @@ function runSummary(x){
 function productionForm(r){
  const x=r.run||{},[start,end]=timeBounds[shift];
  const field=(name,label,value,mode='decimal')=>'<label>'+label+'<input required inputmode="'+mode+'" id="'+name+'" value="'+esc(value??'')+'"></label>';
- return '<div id="runForm"><h3>Production · '+start+' – '+end+'</h3><small>Cover the entire shift with TPH periods. Breakdown time is deducted automatically.</small><div id="rates"></div><button type="button" id="addRate">+ TPH period</button><h3>Breakdowns & stoppages</h3><div id="stops"></div><button type="button" id="addStop">+ Breakdown</button><div class="duo">'+field('kg','Average weight (kg)',x.kg)+field('actual','Anodes formed',x.actual,'numeric')+'</div><small>Typically 1051–1053 kg. Enter 0 for a full shutdown.</small><div role="status" id="runResult"></div><label>Remarks (optional)<input id="remarks" maxlength="300" value="'+esc(x.remarks||'')+'"></label></div>'
+ return '<div id="runForm"><h3>Production · '+start+' – '+end+'</h3><small>Cover the entire shift with TPH periods. Breakdown time is deducted automatically.</small><div id="rates"></div><button type="button" id="addRate">+ TPH period</button><h3>Common BD Register</h3>'+bdInfo(bdData.byPlant[plant])+'<div class="duo">'+field('kg','Average weight (kg)',x.kg)+field('actual','Anodes formed',x.actual,'numeric')+'</div><small>Typically 1051–1053 kg. Enter 0 for a full shutdown.</small><div role="status" id="runResult"></div><label>Remarks (optional)<input id="remarks" maxlength="300" value="'+esc(x.remarks||'')+'"></label></div>'
 }
 function editRun(){
  const r=rec();if(r.closed)return;
@@ -301,19 +399,20 @@ function bindRun(r,partial=false){
  const collect=id=>[...$(id).children].map(row=>{const [a,b,c]=row.querySelectorAll('input');return {start:a.value,end:b.value,[id==='rates'?'tph':'reason']:c.value}});
  function update(){
   try{
-   const x=reconcile_({rates:collect('rates'),stops:collect('stops'),kg:$('kg').value,actual:$('actual').value,remarks:$('remarks').value},shift,r.list,partial);
+   const x=reconcile_({rates:collect('rates'),stops:bdData.byPlant[plant].stops,kg:$('kg').value,actual:$('actual').value,remarks:$('remarks').value},shift,r.list,partial);
    if(x.kg==null||x.actual==null){$('runResult').textContent='Breakdown '+x.bd/60+' min · Running '+(480-x.bd/60)+' min · Verify final figures at shift end.';return x}
    $('runResult').innerHTML=runSummary(x)+'<small>Rejection rate '+assessment(rejected(r),x.prod)+'</small>';return x
   }catch(e){$('runResult').textContent=e.message}
  }
  for(const x of r.run?.rates||[{start,end,tph:defaults[plant]}])add('rates',x);
- for(const x of r.run?.stops||[])add('stops',x);
+ 
  $('addRate').onclick=()=>add('rates',{start:collect('rates').at(-1)?.end,end,tph:defaults[plant]});
- $('addStop').onclick=()=>add('stops');
+ 
  $('runForm').oninput=update;update();return update
 }
 
 function closeShift(){
+if(bdData.byPlant[plant].open){toast('Ongoing breakdown. Refresh at shift end or record restoration first.');refresh();return}
 let r=rec(),nil=!r.list.length;
 openForm(nil?'Confirm NIL rejection':'Submit plant shift','<p>'+(nil?'Confirm that no paste or dry mix was rejected for this plant.':r.list.length+' incident(s) · '+mt(rejected(r))+' MT rejected')+'</p>'+(nil?'<label>Reason for NIL (optional)'+nilPicker('nilReason')+'</label>':'')+operator(operatorName)+productionForm(r),nil?'Submit NIL':'Submit shift',()=>{
 r=rec();const run=readRun();if(!run)return error($('runResult').textContent);const p=run.prod,by=operatorName;const reason=nil?getReason():'';if(nil&&$('nilReason').value==='Other'&&!reason)return error('Enter the reason or choose No reason specified.');if(reason)r.nilReason=reason;else delete r.nilReason;Object.assign(r,{run,prod:p,by,closed:true});done('GAP '+plant+' submitted')});
@@ -328,7 +427,7 @@ const newPart=(start='')=>({type:0,start,end:'',rate:plant===5?'37.00':'37.50',q
 function incident(i=-1,append=false){
 idx=i;let r=rec();draft=i<0?{cat:'',by:operatorName,reason:'',parts:[newPart()]}:structuredClone(r.list[i]);
 if(r.closed){openForm('Incident details','<b class="pill '+draft.cat+'">'+esc(cats[draft.cat])+'</b> · '+mt(weight(draft))+' MT<p>'+esc(draft.reason)+'</p>'+detailHTML(draft)+'<p>Reported by '+esc(draft.by)+'</p>','Done',()=>$('dlg').close());return}
-openForm(i<0?'Add rejection':'Edit incident','<div><div class="caption">Select category</div><div class="choices">'+Object.keys(cats).map(c=>'<button type="button" class="'+c+'" title="'+esc(cats[c])+'" id="cat'+c+'" onclick="choose(\''+c+'\')">'+c+' · '+(c==='E'?'Electrical & Instrumentation':cats[c])+'</button>').join('')+'</div></div><label>Detailed rejection reason<textarea id="reason" maxlength="2000" required placeholder="Which equipment was involved? What happened, why was paste rejected and what action was taken?">'+esc(draft.reason)+'</textarea></label><div><div class="spread"><h3>Rejection details</h3><small>24-hour clock · HH:MM:SS</small></div><div id="parts"></div><div class="intervalFoot"><button class="repeat" type="button" id="repeat" onclick="addInterval()">'+plus+'Add interval</button><button type="button" onclick="addPart(false)">'+plus+'Add source</button></div><small id="hint">Use Add interval when rejection restarts for this reason. Use a TPH segment for a rate change during continuous rejection.</small></div><details id="during"><summary>Plant details · Breakdown & average weight</summary><p>Optional. Saved with this incident for the whole plant shift. Verify at shift end.</p>'+productionForm(r)+'</details>'+operator(draft.by)+(i>=0?'<button type="button" class="danger" onclick="removeIncident()">Delete incident</button>':''),'Save incident',storeIncident);
+openForm(i<0?'Add rejection':'Edit incident','<div><div class="caption">Select category</div><div class="choices">'+Object.keys(cats).map(c=>'<button type="button" class="'+c+'" title="'+esc(cats[c])+'" id="cat'+c+'" onclick="choose(\''+c+'\')">'+c+' · '+(c==='E'?'Electrical & Instrumentation':cats[c])+'</button>').join('')+'</div></div><label>Detailed rejection reason<textarea id="reason" maxlength="2000" required placeholder="Which equipment was involved? What happened, why was paste rejected and what action was taken?">'+esc(draft.reason)+'</textarea></label><div><div class="spread"><h3>Rejection details</h3><small>24-hour clock · HH:MM:SS</small></div><div id="parts"></div><div class="intervalFoot"><button class="repeat" type="button" id="repeat" onclick="addInterval()">'+plus+'Add interval</button><button type="button" onclick="addPart(false)">'+plus+'Add source</button></div><small id="hint">Use Add interval when rejection restarts for this reason. Use a TPH segment for a rate change during continuous rejection.</small></div><details id="during"><summary>Plant details · Automatic BD & average weight</summary><p>Optional. Saved with this incident for the whole plant shift. Verify at shift end.</p>'+productionForm(r)+'</details>'+operator(draft.by)+(i>=0?'<button type="button" class="danger" onclick="removeIncident()">Delete incident</button>':''),'Save incident',storeIncident);
 readIncidentRun=bindRun(r,true);choose(draft.cat);drawParts();if(append)addInterval();
 }
 function removeIncident(){if(confirm('Remove this incident from the shared register?')){rec().list.splice(idx,1);done('Incident removed')}}
@@ -726,7 +825,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePasswor
 window.addEventListener('pagehide',hidePasswords);
 window.addEventListener('pageshow',e=>{if(e.persisted)gate()});
 function gate(first=false,note=''){
- ++sequence;syncFailed=false;writing=0;unconfirmed.clear();identity=null;sessionKey='';db={};revisions={};saved={};available=false;operatorName='';plant=3;view='entry';
+ ++sequence;syncFailed=false;writing=0;unconfirmed.clear();identity=null;bdData=null;bdLog=[];sessionKey='';db={};revisions={};saved={};available=false;operatorName='';plant=3;view='entry';
  if($('dlg').open)$('dlg').close();
  $('main').hidden=$('links').hidden=true;
  for(const id of ['content','hero','body','user','note','summary','sub','toast'])$(id).textContent='';
