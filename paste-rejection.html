@@ -57,13 +57,27 @@
 
 .saveLine{display:block;margin-top:4px;font-size:13px;font-weight:600;color:#35617b}.saveLine.confirmed{color:#006449}.saveLine.uncertain{color:#943c00}.plants button.on .saveLine{color:inherit}.plants button .saveLine{white-space:normal;line-height:1.35}.plants button small{white-space:normal}
 @media(max-width:740px){.plants button .saveLine{font-size:12px}.plants button{min-width:0}.plants .spread{justify-items:start}}
+#overview{width:min(1140px,94%);margin:24px auto;padding:clamp(15px,3vw,32px);overflow-wrap:anywhere}
+#overview h1,#overview h2,#runForm h3{margin:20px 0 10px}
+#overview p,#runResult{margin:10px 0 18px;color:#436079;line-height:1.55}
+.tri,.duo,.runRow,.filters,.trend{display:grid;gap:12px;align-items:end;margin:14px 0}
+.tri{grid-template-columns:repeat(3,1fr)}.tri article,.calcBox{background:#eef6fb;color:#143f63;padding:16px;border-radius:12px;line-height:1.6}
+.tri strong{display:block;font-size:26px;color:#006a62}.tri article p{margin-bottom:0!important}
+.filters{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.filters>*{min-width:0}
+#overview details{padding:14px 0;border-bottom:1px solid #dce7ef}
+summary{cursor:pointer;font-weight:650}.trend{grid-template-columns:90px 1fr 92px;align-items:center;font-size:14px}.trend>div{background:#eef4f7}.trend>div>div{background:#007b80;height:10px;border-radius:5px}
+.runRow{grid-template-columns:1fr 1fr 1.4fr auto}.duo{grid-template-columns:1fr 1fr}.runRow label,.duo label,#overview input{min-width:0}
+.orange{background:#fff0d7;color:#924000;padding:10px;border-left:4px solid #f48719;margin-top:8px}
+#waText{font:15px/1.55 system-ui;background:#edf8f1;color:#153d35;padding:14px;margin:12px 0}
+@media(max-width:650px){.tri{grid-template-columns:1fr;gap:6px}.tri strong{display:inline;margin:0 8px;font-size:19px}.tri article{padding:10px}.runRow{grid-template-columns:1fr 1fr}.runRow button{justify-self:end}.filters{grid-template-columns:1fr 1fr}.filters select{width:100%}}
+@media print{#overview{display:none}}
 </style></head><body>
 <header><div class="head"><img alt="Vedanta Aluminium" src="./logo.png"><div class="brand">GAP P2</div><span class="demo">Register</span><nav id="links" hidden><button id="entry">Shift register</button><button id="report">Shift report</button></nav></div></header>
-<section class="panel" id="gate">Loading the register…</section><main hidden id="main"><div class="spread member"><span id="user"></span><div class="tools"><a href="./">Dashboard</a><button class="link" id="manage" hidden onclick="manage()">Manage users</button><button class="link" id="profile" onclick="profile()">My profile</button><button class="link" id="exit">Sign out</button></div></div>
+<section id="overview" class="panel"></section><section class="panel" hidden id="gate"></section><main hidden id="main" style="scroll-margin-top:90px"><div class="spread member"><span id="user"></span><div class="tools"><a href="./">Dashboard</a><button class="link" id="manage" hidden onclick="manage()">Manage users</button><button class="link" id="profile" onclick="profile()">My profile</button><button class="link" id="exit">Sign out</button></div></div>
 <div class="spread top"><div><h1>Paste rejection</h1><div class="small" id="subtitle"></div></div>
 <div class="controls"><input id="date" type="date" min="2000-01-01" max="2099-12-31" aria-label="Production date"><div class="seg" id="shifts"></div></div></div>
 <div id="hero" class="hero"></div>
-<div class="spread access"><span><b>Google Sheets</b> · Registered users only</span><button class="excel" id="xls" onclick="exportMenu()">Export Excel</button></div><div id="content"></div>
+<div class="spread access"><span><b>Google Sheets</b> · Registered users only</span><button class="primary" onclick="if(available)whatsappReport();else notice('Wait for shift data.')">WhatsApp report</button><button class="excel" id="xls" onclick="exportMenu()">Export Excel</button></div><div id="content"></div>
 <footer class="spread"><span id="note" role="status"></span><button id="sync">Refresh</button></footer>
 </main>
 <dialog id="dlg"><form id="form"><div class="bar spread"><div><h2 id="title"></h2><small id="sub"></small></div><button type="button" class="icon" id="x" aria-label="Close">✕</button></div><div class="body" id="body"></div><div class="bottom"><div id="err" class="error" role="alert"></div><div class="spread"><div id="summary" class="total"></div><div class="actions"><button type="button" id="cancel">Cancel</button><button id="submit" class="primary">Save incident</button></div></div></div></form></dialog>
@@ -78,7 +92,7 @@ function assessment(n,p){return pct(n,p)+' · '+verdict(n,p)}
 const cats={O:'Operational',E:'Electrical & Instrumentation (E&I)',M:'Mechanical'},plants=[3,4,5],hours={C:22,A:6,B:14},periods={A:'06:00 – 14:00',B:'14:00 – 22:00',C:'Previous day 22:00 to 06:00'},sources=new Map([[0,'Reversing Flap'],[1,'TH'],[5,'Cooler – Paste'],[4,'Cooler – Dry Mix']]);
 // Legacy TH origins share one display and validation code. Keep the original records intact.
 const sourceId = type => type===2||type===3 ? 1 : type;
-const hh=s=>s.length===5?s+':00':s,seconds=t=>{if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t))return NaN;let [h,m,s]=hh(t).split(':').map(Number);return (h*3600+m*60+s-hours[shift]*3600+86400)%86400};
+const hh=s=>s.length===5?s+':00':s,seconds=(t,forShift=shift)=>{if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t))return NaN;let [h,m,s]=hh(t).split(':').map(Number);return (h*3600+m*60+s-hours[forShift]*3600+86400)%86400};
 const cents=s=>{s=String(s).trim();if(!/^\d{1,5}(\.\d{1,2})?$/.test(s))return NaN;let [a,b='']=s.split('.');return Number(a)*100+Number(b.padEnd(2,'0'))};
 // Integer mass unit = 1/360000 MT. One second at 0.01 TPH equals one unit.
 const half=(n,d)=>Number((BigInt(n)*2n+BigInt(d))/(2n*BigInt(d))),fmt=n=>Math.floor(n/100)+'.'+String(n%100).padStart(2,'0'),mt=n=>fmt(half(n,3600)),pct=(n,p)=>p?fmt(half(BigInt(n)*10000n,BigInt(p)*3600n))+'%':'—',dur=p=>seconds(p.end)-seconds(p.start),mass=p=>p.type?cents(p.qty)*3600:cents(p.rate)*dur(p),weight=e=>sum(e.parts.map(mass)),rejected=r=>sum(r.list.map(weight)),fresh=()=>({list:[],prod:0,closed:false,by:''});
@@ -120,7 +134,7 @@ async function done(msg){
  const result=await api(date,shift,{plant,revision:revisions[plant],record:input});
  writing=0;unconfirmed.delete(plant);saved[plant]=structuredClone(result.record);db[id()][plant]=result.record;revisions[plant]=result.revision;
  if($('dlg').open){if($('by'))operatorName=$('by').value.trim();$('dlg').close()}
- render();notice('Saved to Google Sheets · Registered users only.');toast(msg)
+ render();loadRange();notice('Saved to Google Sheets · Registered users only.');if(input.run&&input.closed&&!result.record.run){notice('Production details missing from saved shift. Contact the administrator.');return}if(input.nilReason&&result.record.nilReason!==input.nilReason){notice('NIL saved without reason. Add the reason in WhatsApp report.');toast('NIL saved without reason')}else toast(msg)
  }catch(e){writing=0;if(!identity)return;unconfirmed.add(plant);render();let t='Save not confirmed. '+e.message;notice(t);if($('dlg').open)error(t);else toast(t)}
  finally{setBusy(false);$('submit').textContent=label}
 }
@@ -128,9 +142,20 @@ $('dlg').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
 $('sync').onclick=()=>refresh();
 setInterval(()=>{if(!document.hidden)refresh(true)},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
-function reopen(){if(confirm('Reopen GAP '+plant+' for all users? Submit again after corrections.')){let r=rec();r.closed=false;r.last=r.prod;r.prod=0;done('Shift reopened')}}
+function reopen(){if(confirm('Reopen GAP '+plant+' for all users? Submit again after corrections.')){let r=rec();r.closed=false;delete r.nilReason;r.last=r.prod;r.prod=0;done('Shift reopened')}}
 
 function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3600)}
+const nilOptions=['Running, no rejection','Shutdown','Planned maintenance','Breakdown','No production','Other'];
+function nilPicker(id,value=''){
+ const custom=value&&!nilOptions.includes(value);
+ return '<select id="'+id+'"><option value="">No reason specified</option>'+nilOptions.map(v=>'<option '+((custom?v==='Other':v===value)?'selected':'')+'>'+v+'</option>').join('')+'</select><input id="'+id+'Note" maxlength="100" placeholder="Enter reason" '+(custom?'':'hidden')+' value="'+esc(custom?value:'')+'">'
+}
+function bindNil(id,callback){
+ const select=$(id),note=$(id+'Note');
+ select.onchange=()=>{note.hidden=select.value!=='Other';callback()};note.oninput=callback;
+ return ()=>select.value==='Other'?note.value.trim():select.value
+}
+function nilText(r){return 'NIL'+(r.nilReason?' — '+r.nilReason:'')}
 function status(r){return r.closed?(r.list.length?'Submitted':'NIL'):r.list.length?'Draft':'Pending'}
 let syncFailed=false,writing=0;const unconfirmed=new Set();
 function saveLine(n){
@@ -177,23 +202,108 @@ $('xls').disabled=!available;if(!available)return;let rr=rows(),count=rr.filter(
 $('hero').innerHTML=[['Paste rejected',mt(t)+' <span>MT</span>',sum(rr.map(r=>r.list.length))+(sum(rr.map(r=>r.list.length))===1?' incident':' incidents')+(full?'':' · incl. drafts')],['Paste production',fmt(prod)+' <span>MT</span>','Submitted plants'],['Rejection rate',rate,full&&prod?'<span class="'+(over?'warn':'ok')+'">'+(over?'Above':'Within')+' target · '+targetText+'</span>':'Target ≤ '+targetText+''],['Plants submitted',count+' <span>/ 3</span>',full?'Shift complete':(3-count)+' awaiting submission']].map(([a,b,c],i)=>'<div class="metric"><div>'+icon(paths[i])+a+'</div><b>'+b+'</b><small>'+c+'</small></div>').join('');
 if(view==='report'){drawReport();return}
 let r=rec(),locked=r.closed;
-$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small>'+saveLine(n)+'</button>').join('')+'</div><section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(plant===5?3700:3750)+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>')+'</div></div>'+
-(r.list.length?'<div class="row labels"><div>Time & source</div><div>Category</div><div>Reason for rejection</div><div class="amt">Qty (MT)</div><div></div></div>'+r.list.map((e,i)=>'<div class="row"><div class="when"><b>'+hh(e.parts[0].start)+'</b><small>'+[...new Set(e.parts.map(p=>sources.get(sourceId(p.type))))].join(' + ')+'</small>'+rowTime(e,i,locked)+'</div><div class="cat"><span class="pill '+e.cat+'">'+cats[e.cat]+'</span></div><p>'+esc(e.reason)+'</p><b class="amt">'+mt(weight(e))+'</b><button class="icon" aria-label="'+(locked?'View':'Edit')+' incident '+(i+1)+'" onclick="incident('+i+')">'+(locked?icon('M2 12Q12 -2 22 12Q12 26 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0') :edit)+'</button></div>').join(''):'<div class="empty"><h3>'+(locked?'NIL rejection confirmed':'No rejection recorded')+'</h3>'+(locked?'Submitted by '+esc(r.by):'Add an incident or confirm NIL for this plant.')+'</div>')+
-'<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Enter total paste production when submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div></section>';
+$('content').innerHTML='<div class="plants">'+plants.map(n=>'<button class="'+(n===plant?'on':'')+'" onclick="plant='+n+';render()"><div class="spread">GAP '+n+pill(rec(n))+'</div><small>CCR '+(n===5?2:1)+' · '+(rec(n).list.length||rec(n).closed?mt(rejected(rec(n)))+' MT':'No entries')+'</small>'+saveLine(n)+'</button>').join('')+'</div><section class="panel"><div class="bar spread"><div><h2>GAP '+plant+' incidents</h2><small>CCR '+(plant===5?2:1)+' · '+fmt(Math.round(defaults[plant]*100))+' TPH nominal</small></div><div class="tools">'+(locked?'<button onclick="reopen()">Reopen shift</button>':(!r.list.length?'<button onclick="closeShift()">Submit NIL</button>':'')+'<button class="primary" onclick="incident()">'+plus+'Add rejection</button>')+'</div></div>'+
+(r.list.length?'<div class="row labels"><div>Time & source</div><div>Category</div><div>Reason for rejection</div><div class="amt">Qty (MT)</div><div></div></div>'+r.list.map((e,i)=>'<div class="row"><div class="when"><b>'+hh(e.parts[0].start)+'</b><small>'+[...new Set(e.parts.map(p=>sources.get(sourceId(p.type))))].join(' + ')+'</small>'+rowTime(e,i,locked)+'</div><div class="cat"><span class="pill '+e.cat+'">'+cats[e.cat]+'</span></div><p>'+esc(e.reason)+'</p><b class="amt">'+mt(weight(e))+'</b><button class="icon" aria-label="'+(locked?'View':'Edit')+' incident '+(i+1)+'" onclick="incident('+i+')">'+(locked?icon('M2 12Q12 -2 22 12Q12 26 2 12M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0') :edit)+'</button></div>').join(''):'<div class="empty"><h3>'+(locked?esc(nilText(r)):'No rejection recorded')+'</h3>'+(locked?'Submitted by '+esc(r.by):'Add an incident or confirm NIL for this plant.')+'</div>')+
+'<div class="bottom spread"><div><b>GAP '+plant+' total &nbsp; '+mt(rejected(r))+' MT</b><div class="small">'+(locked?'Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · '+esc(r.by):'Enter average weight, anode count and breakdowns when submitting.')+'</div></div>'+(locked?'<button onclick="showReport()">View shift report</button>':r.list.length?'<button class="primary" onclick="closeShift()">Submit shift</button>':'')+'</div>'+(locked&&r.run?runSummary(r.run)+'<details style="padding:16px"><summary>Production details</summary>'+esc(r.run.kg)+' kg per anode<br>'+r.run.rates.concat(r.run.stops).map(x=>esc(x.start+' – '+x.end+' · '+(x.reason||x.tph+' TPH'))).join('<br>')+'<br>'+esc(r.run.remarks)+'</details>':'')+'</section>';
 }
-function showReport(){view='report';render()}
-$('report').onclick=showReport;$('entry').onclick=()=>{view='entry';render()};$('date').onchange=e=>{if(e.target.value){followClock=false;date=e.target.value}else followClock=true;refresh()};
+function showReport(){ $('main').scrollIntoView();view='report';render()}
+$('report').onclick=showReport;$('entry').onclick=()=>{view='entry';render();$('main').scrollIntoView()};$('date').onchange=e=>{if(e.target.value){followClock=false;date=e.target.value}else followClock=true;refresh()};
 function openForm(title,html,action,handler){
 $('submit').onclick=null;$('submit').type='submit';$('submit').disabled=false;$('cancel').hidden=false;$('cancel').textContent='Cancel';
 $('title').textContent=title;$('sub').textContent='GAP '+plant+' · '+day()+' · '+shift+' shift · '+periods[shift];$('body').innerHTML=html;$('summary').textContent='';$('err').textContent='';$('submit').textContent=action;$('form').onsubmit=e=>{e.preventDefault();handler()};$('dlg').showModal();$('body').scrollTop=0}
 $('cancel').onclick=$('x').onclick=()=>$('dlg').close();
 function error(msg){$('err').textContent=msg}
 const operator=()=>'<label>Reported by<input readonly id="by" value="'+esc(operatorName)+'"></label>';
+function reconcile_(v,s,list){
+ const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+ const clock=t=>{
+  check(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t),'Enter valid start and end times.');
+  const [h,m,b=0]=t.split(':').map(Number);
+  return ((h-({C:22,A:6,B:14})[s]+24)%24)*3600+m*60+b
+ };
+ const num=(v,name,allowZero=false)=>{
+  check(/^\d{1,5}(\.\d{1,2})?$/.test(String(v))&&(allowZero||Number(v)>0),'Check '+name+'.');
+  return Math.round(Number(v)*100)
+ };
+ const ranges=(rows,bd)=>{
+  check(Array.isArray(rows)&&rows.length<=100,'Check the time periods.');
+  let cursor=0;
+  const out=rows.map(r=>{
+   const a=clock(r.start),b=clock(r.end);
+   check(b>a&&b<=28800,'Keep times within the selected shift.');
+   if(bd)check(typeof r.reason==='string'&&r.reason.trim()&&r.reason.length<=160,'Enter each breakdown reason.');
+   return {a,b,start:r.start,end:r.end,...(bd?{reason:r.reason.trim()}:{tph:num(r.tph,'TPH')/100})}
+  }).sort((x,y)=>x.a-y.a);
+  for(const r of out){
+   check(bd?r.a>=cursor:r.a===cursor,bd?'Breakdowns overlap.':'TPH periods must cover the shift without gaps or overlaps.');
+   cursor=r.b
+  }
+  if(!bd)check(cursor===28800,'Cover all eight hours with TPH periods, including breakdown time.');
+  return out
+ };
+ const stops=ranges(v.stops,true),rates=ranges(v.rates,false);
+ const bd=stops.reduce((n,r)=>n+r.b-r.a,0);
+ let gross=0,loss=0;
+ for(const r of rates){
+  const down=stops.reduce((n,x)=>n+Math.max(0,Math.min(x.b,r.b)-Math.max(x.a,r.a)),0);
+  gross+=Math.round(r.tph*100)*(r.b-r.a-down)
+ }
+ for(const e of list)for(const p of e.parts)if(p.type!==4)loss+=p.type?num(p.qty,'quantity')*3600:num(p.rate,'rate')*(clock(p.end)-clock(p.start));
+ check(/^\d{1,6}$/.test(String(v.actual)),'Enter the actual complete anode count.');
+ const kg=num(v.kg,'average anode weight',bd===28800),actual=Number(v.actual);
+ const count=n=>kg?Math.floor(Math.max(0,n)*1000/(3600*kg)):0;
+ const expected=count(gross-loss);
+ return {stops,rates,kg:kg/100,actual,remarks:String(v.remarks||'').trim().slice(0,300),bd,prod:Math.floor((gross+1800)/3600),loss,theoretical:count(gross),expected,short:expected-actual}
+}
+function validateShift_(r,raw,s){
+ if(raw.run){
+  r.run=reconcile_(raw.run,s,r.list);
+  if(r.closed&&r.prod!==r.run.prod)throw Error('Production mismatch')
+ }
+ if(r.closed&&!r.list.length&&typeof raw.nilReason==='string')r.nilReason=raw.nilReason.trim().slice(0,100);
+ return r
+}
+
+const timeBounds={C:['22:00','06:00'],A:['06:00','14:00'],B:['14:00','22:00']};
+function runSummary(x){
+ const minutes=x.bd/60;
+ return '<div class="calcBox">BD '+minutes+' min · Running '+Math.floor((480-minutes)/60)+' h '+((480-minutes)%60)+' min<br>Gross paste <b>'+fmt(x.prod)+' T</b> · Paste loss excluding dry mix '+mt(x.loss)+' T<br>Planned '+x.theoretical+' · Expected <b>'+x.expected+'</b> · Formed <b>'+x.actual+'</b>'+
+ (x.short>1.5?'<div class="orange">🟠 Short by '+x.short+' anodes. Please investigate. You can still submit.</div>':'')+'</div>'
+}
+function productionForm(r){
+ const x=r.run||{},[start,end]=timeBounds[shift];
+ const field=(name,label,value,mode='decimal')=>'<label>'+label+'<input required inputmode="'+mode+'" id="'+name+'" value="'+esc(value??'')+'"></label>';
+ return '<div id="runForm"><h3>Production · '+start+' – '+end+'</h3><small>Cover the entire shift with TPH periods. Breakdown time is deducted automatically.</small><div id="rates"></div><button type="button" id="addRate">+ TPH period</button><h3>Breakdowns & stoppages</h3><div id="stops"></div><button type="button" id="addStop">+ Breakdown</button><div class="duo">'+field('kg','Average weight (kg)',x.kg)+field('actual','Anodes formed',x.actual,'numeric')+'</div><small>Typically 1051–1053 kg. Enter 0 for a full shutdown.</small><div role="status" id="runResult"></div><label>Remarks (optional)<input id="remarks" maxlength="300" value="'+esc(x.remarks||'')+'"></label></div>'
+}
+function bindRun(r){
+ const [start,end]=timeBounds[shift];
+ function add(id,x={}){
+  const bd=id==='stops',row=document.createElement('div');
+  row.className='runRow';
+  row.innerHTML='<label>Start<input type="time" required value="'+esc(x.start||'')+'"></label><label>End<input type="time" required value="'+esc(x.end||'')+'"></label><label>'+(bd?'Reason':'TPH')+'<input required maxlength="160" '+(bd?'':'inputmode="decimal"')+' value="'+esc((bd?x.reason:x.tph)??'')+'"></label><button type="button" aria-label="Remove period">×</button>';
+  row.querySelector('button').onclick=()=>{row.remove();update()};
+  $(id).append(row)
+ }
+ const collect=id=>[...$(id).children].map(row=>{const [a,b,c]=row.querySelectorAll('input');return {start:a.value,end:b.value,[id==='rates'?'tph':'reason']:c.value}});
+ function update(){
+  try{
+   const x=reconcile_({rates:collect('rates'),stops:collect('stops'),kg:$('kg').value,actual:$('actual').value,remarks:$('remarks').value},shift,r.list);
+   $('runResult').innerHTML=runSummary(x)+'<small>Rejection rate '+assessment(rejected(r),x.prod)+'</small>';return x
+  }catch(e){$('runResult').textContent=e.message}
+ }
+ for(const x of r.run?.rates||[{start,end,tph:defaults[plant]}])add('rates',x);
+ for(const x of r.run?.stops||[])add('stops',x);
+ $('addRate').onclick=()=>add('rates',{start:collect('rates').at(-1)?.end,end,tph:defaults[plant]});
+ $('addStop').onclick=()=>add('stops');
+ $('runForm').oninput=update;update();return update
+}
+
 function closeShift(){
 let r=rec(),nil=!r.list.length;
-openForm(nil?'Confirm NIL rejection':'Submit plant shift','<p>'+(nil?'Confirm that no paste or dry mix was rejected for this plant.':r.list.length+' incident(s) · '+mt(rejected(r))+' MT rejected')+'</p>'+operator(operatorName)+'<label>Total paste production (MT)<input required inputmode="decimal" id="prod" placeholder="0.00" value="'+(r.last?fmt(r.last):'')+'"></label><small id="rate"></small>',nil?'Submit NIL':'Submit shift',()=>{
-r=rec();let p=cents($('prod').value),by=$('by').value.trim();if(!by)return error('Enter the reporting name.');if(!Number.isFinite(p)||(!nil&&!p))return error('Enter production in MT with up to two decimals. A rejection requires positive production.');Object.assign(r,{prod:p,by,closed:true});done('GAP '+plant+' submitted')});
-$('prod').oninput=()=>{$('rate').textContent='Rejection rate '+assessment(rejected(r),cents($('prod').value))+' · Target ≤ '+targetText+''};$('prod').oninput()
+openForm(nil?'Confirm NIL rejection':'Submit plant shift','<p>'+(nil?'Confirm that no paste or dry mix was rejected for this plant.':r.list.length+' incident(s) · '+mt(rejected(r))+' MT rejected')+'</p>'+(nil?'<label>Reason for NIL (optional)'+nilPicker('nilReason')+'</label>':'')+operator(operatorName)+productionForm(r),nil?'Submit NIL':'Submit shift',()=>{
+r=rec();const run=readRun();if(!run)return error($('runResult').textContent);const p=run.prod,by=operatorName;const reason=nil?getReason():'';if(nil&&$('nilReason').value==='Other'&&!reason)return error('Enter the reason or choose No reason specified.');if(reason)r.nilReason=reason;else delete r.nilReason;Object.assign(r,{run,prod:p,by,closed:true});done('GAP '+plant+' submitted')});
+const getReason=nil?bindNil('nilReason',()=>{}):null;
+const readRun=bindRun(r);
 }
 let draft,idx;
 $('body').addEventListener('input',e=>{
@@ -264,6 +374,166 @@ seen.push(p)}
 if(high&&!confirm('TPH exceeds the nominal rate. Keep this reading?'))return;
 draft.parts.sort((a,b)=>seconds(a.start)-seconds(b.start));r.list=[...others,draft].sort((a,b)=>seconds(a.parts[0].start)-seconds(b.parts[0].start));done('Incident saved · '+mt(weight(draft))+' MT')
 }
+let defaults={3:37.5,4:37.5,5:37},summaryData;
+const displayDate=d=>d.split('-').reverse().join('/');
+function overview(){
+ const now=activeShift().date;
+ $('overview').innerHTML=`<div class="spread"><a href="./">← GAP P2</a><span id="openEntry"><a href="./account.html">Sign in for shift entry →</a></span></div>
+ <h1>Paste rejection</h1><p>Production day · 22:00 to 22:00 IST · Submitted shifts only</p>
+ <div id="pvCards" class="tri"></div><p id="period"></p>
+ <div id="adminSettings" hidden><p id="remind" class="orange" hidden>Reminder · Set the next PV day once the date is confirmed. MTD will continue until then.</p><details id="pvPanel"><summary>Admin · PV dates & standard TPH</summary><p id="pvList"></p><form id="setPV" class="filters"><label>PV day · A shift, 06:00 IST<input type="date" id="pvDate"></label>${plants.map(n=>'<label>GAP '+n+' TPH<input type="number" min=".01" max="999" required step=".01" id="tph'+n+'"></label>').join('')}<button>Save settings</button></form></details></div>
+ <h2>Custom report</h2><form id="range" class="filters">
+ <label>From<input type="date" required id="fromDay" value="${now}"></label><label>Through<input required type="date" id="toDay" value="${now}" max="${now}"></label>
+ <label>Plant<select id="pFilter"><option value="">All plants</option>${plants.map(n=>'<option value="'+n+'">GAP '+n+'</option>').join('')}</select></label>
+ <label>Shift<select id="sFilter"><option value="">All shifts</option><option>C</option><option>A</option><option>B</option></select></label>
+ <label>Category<select id="cFilter"><option value="">All categories</option>${Object.entries(cats).map(([k,v])=>'<option value="'+k+'">'+esc(v)+'</option>').join('')}</select></label>
+ <button class="primary">Show report</button></form><div id="rangeResult" role="status"></div>`;
+ $('range').onsubmit=e=>{e.preventDefault();loadRange()};
+ $('setPV').onsubmit=async e=>{
+  e.preventDefault();const date=$('pvDate').value;
+  if(date&&!confirm('Start a new MTD period on '+displayDate(date)+' from A shift? Historical shift entries stay intact.'))return;
+  try{await rpc('setPV',{date,tph:Object.fromEntries(plants.map(n=>[n,$('tph'+n).value]))});$('pvDate').value='';await loadRange()}catch(err){alert(err.message)}
+ };
+ loadRange()
+}
+let rangePass=0;
+async function loadRange(){
+ const i=++rangePass,from=$('fromDay').value,to=$('toDay').value,output=$('rangeResult');
+ output.textContent='Reading submitted shifts…';$('pvCards').textContent=$('period').textContent='';
+ if(!from||!to||from>to){output.textContent='Check your date range.';return}
+ const p=$('pFilter').value,s=$('sFilter').value,c=$('cFilter').value;
+ try{
+  const through=to===activeShift().date?activeShift().shift:'B'; const x=await rpc('publicRange',{from:to,to,includePV:true,through});
+  if(i!==rangePass)return;
+  defaults=x.tph;summaryData=x;
+  for(const n of plants)$('tph'+n).value=defaults[n];
+  $('remind').hidden=x.dates.some(d=>d>activeShift().date);$('pvList').textContent='Period starts · '+x.dates.map(displayDate).join(', ');
+  const amount=r=>sum(r.items.map(e=>e.amount));
+  const metric=rs=>rs.length?mt(sum(rs.map(amount)))+' T':'Pending';
+  $('pvCards').innerHTML=plants.map(n=>{
+   const all=x.rows.filter(r=>r.n===n),today=all.filter(r=>r.date===to);
+   const mtd=all.filter(r=>!x.pv||r.date!==x.start||r.s!=='C');
+   const due=(Date.parse(to)-Date.parse(x.start))/86400000*3+'CAB'.indexOf(through)+1-(x.pv?1:0);
+   return '<article><b>GAP '+n+'</b><strong>'+metric(today)+'</strong>FTD · '+today.length+'/3 shifts<p>MTD <b>'+metric(mtd)+'</b> · '+mtd.length+'/'+due+' shifts'+(mtd.length<due?' · Partial':'')+'</p></article>'
+  }).join('');
+  $('period').textContent='All plants and categories · FTD '+displayDate(to)+' · MTD since '+displayDate(x.start)+(x.pv?' A shift':' C shift')+' · Missing shifts excluded.';
+  let rs=x.rows.filter(r=>r.date>=from);
+  for(let end=Date.parse(x.start)-86400000;end>=Date.parse(from);end-=366*86400000){
+   const iso=t=>new Date(t).toISOString().slice(0,10);
+   const batch=await rpc('publicRange',{from:iso(Math.max(Date.parse(from),end-365*86400000)),to:iso(end)});
+   if(i!==rangePass)return;rs.push(...batch.rows)
+  }
+  rs=rs.filter(r=>(!p||r.n==p)&&(!s||r.s===s)).map(r=>({...r,items:r.items.filter(e=>!c||e.cat===c)})).sort((a,b)=>b.date.localeCompare(a.date)||'CAB'.indexOf(a.s)-'CAB'.indexOf(b.s)||a.n-b.n);
+  if(!rs.length){output.textContent='No submitted shifts in this selection.';return}
+  const daily={};for(const r of rs)daily[r.date]=(daily[r.date]||0)+amount(r);
+  const max=Math.max(1,...Object.values(daily));
+  output.innerHTML='<h2>'+metric(rs)+' rejected</h2><p>'+displayDate(from)+' – '+displayDate(to)+' · '+rs.length+' plant shifts submitted</p>'+
+  Object.entries(daily).map(([d,a])=>'<div class="trend">'+displayDate(d)+'<div><div style="width:'+100*a/max+'%"></div></div><b>'+mt(a)+' T</b></div>').join('')+
+  '<h3>Shift reasons</h3>'+rs.map(r=>'<details><summary>'+displayDate(r.date)+' · GAP '+r.n+' · '+r.s+' shift · '+mt(amount(r))+' T</summary>'+(r.items.map(e=>'<p>'+esc(cats[e.cat])+' · '+mt(e.amount)+' T — '+esc(e.reason)+'</p>').join('')||(c?'No rejection in this category':'NIL'))+'</details>').join('')
+ }catch(e){if(i===rangePass)output.textContent='Could not load totals. Select Show report to retry.'}
+}
+
+function waWeight(e,sh){
+ return sum(e.parts.map(p=>p.type?mass(p):cents(p.rate)*(seconds(p.end,sh)-seconds(p.start,sh))))
+}
+function waReport(d,s,selected,records,prior,start,pv){
+ const shifts=['C','A','B'].slice(0,['C','A','B'].indexOf(s)+1);
+ const head=['*GAP P2  |  PASTE REJECTION*','📅 '+displayDate(d)+'  ·  *Shift '+s+'*','Through '+shifts.join(' + ')+'  ·  MTD from '+displayDate(start)+(pv?' A':' C'),'','*FTD  /  MTD*'];
+ const body=[],tonnes=a=>mt(a)+' T';
+ let pending=false;
+ for(const n of selected){
+  let total=0,month=0,complete=true,monthOK=true;
+  const parts=[];
+  body.push('','🔹 *GAP '+n+'*');
+  for(const sh of shifts){
+   const r=records[sh][n],prefix='*'+sh+' shift*';
+   const inPV=!(pv&&start===d&&sh==='C');if(!r.closed){if(inPV)monthOK=false;complete=false;parts.push('Pending');body.push(prefix+'  ·  '+(r.list.length?'Draft':'Pending'));continue}
+   const weights=r.list.map(e=>waWeight(e,sh)),amt=sum(weights);
+   total+=amt;if(inPV)month+=amt;parts.push(tonnes(amt));
+   body.push(prefix+'  ·  '+(r.list.length?tonnes(amt):nilText(r)));
+   r.list.forEach((e,i)=>body.push('• '+(e.reason||cats[e.cat]).replace(/\s+/g,' ').trim()+' — '+tonnes(weights[i])))
+  }
+  if(!complete||prior[n]==null)pending=true;
+  const ftd=complete?tonnes(total):'Pending',mtd=monthOK&&prior[n]!=null?tonnes(month+prior[n]):'Pending';
+  head.push('*GAP '+n+'*   '+ftd+'  /  '+mtd);
+  if(parts.length>1)body.push('_'+shifts.join(' + ')+'  ·  '+parts.join(' + ')+(complete?' = '+ftd:'')+'_')
+ }
+ if(pending)head.push('_Provisional · Missing shifts are pending._');
+ return head.concat(body).join('\n')
+}
+
+async function whatsappReport(){
+ const d=date,s=shift,shifts=['C','A','B'].slice(0,['C','A','B'].indexOf(s)+1),today=d;let days=0,start,pv;
+ const records={},prior={},missing={},ids=[3,4,5];
+ let failed=false,ready=false,stopped=false,finished=!days;
+ openForm('WhatsApp report',`<label style="display:flex;align-items:center;gap:8px"><input style="width:auto" id="wa5" type="checkbox"> Include GAP5</label>
+ <div id="waProgress" class="small" role="status">Reading shifts…</div>
+ <details id="waManual" ${days?'':'hidden'}><summary>Enter verified MTD through yesterday</summary>
+ <p class="small">Use the previous production day’s closing MTD in tonnes. Leave blank to use the register.</p>
+ ${ids.map(n=>'<label id="waLabel'+n+'">GAP'+n+'<input type="text" inputmode="decimal" id="waValue'+n+'" placeholder="Automatic"></label>').join('')}</details>
+ <details id="waNil" hidden><summary>NIL reasons for this message</summary><div id="waNilFields"></div></details>
+ <textarea id="waText" readonly aria-label="WhatsApp preview" style="height:35vh;min-height:150px;white-space:pre-wrap"></textarea>
+ <button type="button" id="waShare" disabled>Share on WhatsApp</button>`,'Copy report',async()=>{
+  const field=$('waText');if(!field.value)return;try{await navigator.clipboard.writeText(field.value);toast('Report copied');$('summary').textContent='Copied'}catch{field.select();error('Select Copy on your device.')}
+ });
+ $('sub').textContent=day()+' · '+shifts.join(' + ')+' · Production day starts at 22:00 IST';
+ const preview=$('waText'),progress=$('waProgress'),share=$('waShare'),submit=$('submit');
+ submit.disabled=true;
+ const active=()=>!stopped&&$('dlg').open&&$('waText')===preview;
+ $('dlg').addEventListener('close',()=>{stopped=true},{once:true});
+ const selected=()=>$('wa5').checked?ids:[3,4];
+ function update(){
+  if(!active())return;
+  $('waLabel5').hidden=!$('wa5').checked;
+  if(!ready)return;
+  for(const n of ids){const group=$('waGroup'+n);if(group)group.hidden=!selected().includes(n)}
+  $('waNil').hidden=!selected().some(n=>$('waGroup'+n));
+  const opening={},notes=[];
+  let valid=true;
+  for(const n of selected()){
+   const v=$('waValue'+n).value.trim();
+   if(days&&v){
+    if(!/^\d{1,7}(\.\d{1,2})?$/.test(v)){valid=false;notes.push('GAP'+n+' needs a non-negative value with up to two decimals.')}
+    else{opening[n]=Math.round(Number(v)*100)*3600;notes.push('GAP'+n+' uses manual MTD.')}
+   }else if(finished&&!missing[n])opening[n]=prior[n];
+   else if(finished)notes.push('GAP'+n+' has unsubmitted shifts. MTD pending.');
+  }
+  $('summary').textContent=notes.join(' ');
+  preview.value=valid?waReport(d,s,selected(),records,opening,start,pv):'';
+  submit.disabled=share.disabled=!valid;
+ }
+ $('wa5').onchange=update;for(const n of ids){prior[n]=missing[n]=0;$('waValue'+n).oninput=update}
+ update();
+ share.onclick=()=>{if(preview.value)window.open('https://wa.me/?text='+encodeURIComponent(preview.value),'_blank','noopener,noreferrer')};
+ try{
+  const summary=await rpc('publicRange',{from:d,to:d,through:s,includePV:true});
+  start=summary.start;pv=summary.pv;days=(Date.parse(d)-Date.parse(start))/86400000;
+  $('waManual').hidden=!days;
+  const history=summary.rows.filter(r=>r.date<d&&!(pv&&r.date===start&&r.s==='C'));
+  for(const n of ids){
+    const rr=history.filter(r=>r.n===n);
+    missing[n]=rr.length!==Math.max(0,days*3-(pv?1:0));
+    prior[n]=sum(rr.flatMap(r=>r.items.map(e=>e.amount)))
+  }
+  await Promise.all(shifts.map(async sh=>{records[sh]=(await readShift(d,sh)).records}));
+  if(!active())return;
+  $('waManual').open=days>0&&(missing[3]||missing[4]);
+  for(const n of ids){
+   const nilShifts=shifts.filter(sh=>records[sh][n].closed&&!records[sh][n].list.length&&!records[sh][n].nilReason);
+   if(!nilShifts.length)continue;
+   $('waNilFields').insertAdjacentHTML('beforeend','<div id="waGroup'+n+'">'+nilShifts.map(sh=>'<label>GAP'+n+' · Shift '+sh+nilPicker('waReason'+n+sh)+'</label>').join('')+'</div>');
+   for(const sh of nilShifts){const getter=bindNil('waReason'+n+sh,()=>{records[sh][n].nilReason=getter();update()})}
+  }
+  ready=true;
+  finished=true;progress.textContent='Through shift '+s+' · Totals use unrounded quantities.';update()
+ }catch(e){
+  if(!active())return;
+  failed=true;
+  progress.textContent=ready?'Monthly read failed. Enter verified MTD or reopen to retry.':'Shift read failed. Close and retry.';
+  if(ready){update()}
+ }
+
+}
 function drawReport(){
 let all=rows().flatMap(r=>r.list),p=production(),t=total(),ready=rows().every(r=>r.closed);
 const heading='GAP P2 | Paste rejection report',meta=day()+' · Shift '+shift+' · '+periods[shift]+' IST',state=ready?'All plants submitted':'Provisional · includes drafts';
@@ -277,9 +547,9 @@ html+='<div class="'+c+'">'+esc(label)+'<b>'+value+'</b></div>'
 }
 html+='</div>';
 for(const n of plants){
-let r=rec(n),title='GAP '+n+' · '+status(r)+(r.closed||r.list.length?' · '+mt(rejected(r))+' MT':'');
-lines.push('',title);html+='<section class="rplant"><h3>'+title+'</h3>'+saveLine(n);
-if(r.closed){let sub='Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · Submitted by '+r.by;lines.push(sub);html+='<div class="small">'+esc(sub)+'</div>'}
+let r=rec(n),title='GAP '+n+' · '+(r.closed&&!r.list.length?nilText(r):status(r))+(r.closed||r.list.length?' · '+mt(rejected(r))+' MT':'');
+lines.push('',title);html+='<section class="rplant"><h3>'+esc(title)+'</h3>'+saveLine(n);
+if(r.closed&&r.run)html+=runSummary(r.run);if(r.closed){let sub='Production '+fmt(r.prod)+' MT · Rejection '+assessment(rejected(r),r.prod)+' · Submitted by '+r.by;lines.push(sub);html+='<div class="small">'+esc(sub)+'</div>'}
 r.list.forEach((e,i)=>{
 let detail=mt(weight(e))+' MT · '+e.by;
 lines.push('',(i+1)+'. '+symbols[e.cat]+' '+cats[e.cat]+' · '+detail,e.reason,...details(e).map(s=>'• '+s));
@@ -287,7 +557,7 @@ html+='<div class="ritem"><div class="spread"><span class="pill '+e.cat+'">'+esc
 });html+='</section>'}
 const note='Totals and target checks use unrounded quantities. Displayed quantities are rounded half-up to 0.01 MT.';
 lines.push('',note);
-$('content').innerHTML='<section class="panel" style="margin-top:20px"><div class="spread bar"><h2>Shift report</h2><div class="tools"><button onclick="window.print()">'+printIcon+'Print / PDF</button><button class="primary" id="copy">'+copy+'Copy report</button></div></div><div class="report" id="output">'+html+'<small>'+note+'</small></div></section>';
+$('content').innerHTML='<section class="panel" style="margin-top:20px"><div class="spread bar"><h2>Shift report</h2><div class="tools"><button id="waGenerate" onclick="whatsappReport()">WhatsApp report</button><button onclick="window.print()">'+printIcon+'Print / PDF</button><button class="primary" id="copy">'+copy+'Copy report</button></div></div><div class="report" id="output">'+html+'<small>'+note+'</small></div></section>';
 $('copy').onclick=async()=>{let text=lines.join('\n');try{await navigator.clipboard.writeText(text);toast('Report copied')}catch{openForm('Copy report','<textarea id="manualCopy" readonly style="height:40vh"></textarea>','Done',()=>$('dlg').close());$('sub').textContent=meta;$('manualCopy').value=text;$('manualCopy').select()}}}
 function exportMenu(){
  openForm('Export Excel','<label>Report period<select id="period"><option value="one">Shift '+shift+' · '+day()+'</option><option value="all">All shifts · '+day()+'</option></select></label><p>Includes GAP 3, 4 and 5, with plant totals, category totals, incident reasons and every timing or direct entry. Drafts and pending submissions are labelled.</p>','Download .xlsx',async()=>{
@@ -313,7 +583,7 @@ function workbook(list,data){
  shift=s;const rs=plants.map(n=>data[i].records[n]);
  function addRow(label,group,overall){
  const ready=group.every(r=>r.closed),all=group.flatMap(r=>r.list),t=sum(all.map(weight)),p=sum(group.map(r=>r.prod)),known=ready||all.length;
- summary.push([date,s,label,overall?(ready?'Complete':'Provisional'):status(group[0]),overall?'':group[0].by,ready?num(p/100):null,known?qty(t):null,ready?rate(t,p):null,num(target/10000,4),ready?verdict(t,p):'Pending',known?all.length:null,...Object.keys(cats).map(c=>known?qty(sum(all.filter(e=>e.cat===c).map(weight))):null),known?sum(all.flatMap(e=>e.parts.filter(p=>!p.type).map(dur))):null])
+ summary.push([date,s,label,overall?(ready?'Complete':'Provisional'):(group[0].closed&&!group[0].list.length?nilText(group[0]):status(group[0])),overall?'':group[0].by,ready?num(p/100):null,known?qty(t):null,ready?rate(t,p):null,num(target/10000,4),ready?verdict(t,p):'Pending',known?all.length:null,...Object.keys(cats).map(c=>known?qty(sum(all.filter(e=>e.cat===c).map(weight))):null),known?sum(all.flatMap(e=>e.parts.filter(p=>!p.type).map(dur))):null])
  }
  rs.forEach((r,k)=>{
  const n=plants[k];addRow('GAP '+n,[r],false);
@@ -385,7 +655,7 @@ async function rpc(op,fields={}){
   if(!result||!('data' in result||'error' in result))throw Error();
  }catch(e){throw Error(networkError)}
  finally{clearTimeout(timeout)}
- if(token!==sessionKey)throw Error('Sign in again.');
+ if(op!=='publicRange'&&token!==sessionKey)throw Error('Sign in again.');
  if(result.error){
   if(result.error==='Sign in again.'&&token)gate(false,'Your session has ended. Sign in again.');
   throw Error(result.error)
@@ -421,7 +691,7 @@ function gate(first=false,note=''){
  if($('dlg').open)$('dlg').close();
  $('main').hidden=$('links').hidden=true;
  for(const id of ['content','hero','body','user','note','summary','sub','toast'])$(id).textContent='';
- $('gate').hidden=false;
+ $('adminSettings').hidden=true;$('openEntry').innerHTML='<a href="./account.html">Sign in for shift entry →</a>';if(!first){$('gate').hidden=true;if(note)$('openEntry').insertAdjacentText('afterbegin',note+' ');return} $('gate').hidden=false;
  $('gate').innerHTML='<div class="eyebrow">GREEN ANODE PLANT · P2</div><h1>Paste rejection</h1><p>'+(first?'Use your private setup code to choose a personal password.':'Sign in with your registered mobile number.')+'</p><form id="login"><label>Mobile number<input id="mobile" autocomplete="username" type="tel" inputmode="tel" placeholder="10-digit mobile number" required maxlength="18"></label>'+password(first?'Starter password':'Password','pw')+(first?'<label>Setup code<input id="pin" required autocomplete="one-time-code" autocapitalize="off" maxlength="20"></label>'+password('New password · 12 characters minimum','newpw',true):'')+'<button class="primary" id="go">'+(first?'Activate account':'Sign in')+'</button></form><div role="alert" id="feedback" class="error">'+esc(note)+'</div><div class="gateLinks"><button class="link" id="toggle">'+(first?'Back to sign in':'First sign-in or password reset')+'</button><a href="./">← GAP P2 Dashboard</a></div>';
  $('toggle').onclick=()=>gate(!first);
  $('login').onsubmit=async e=>{
@@ -445,7 +715,7 @@ async function enter(result){
  if(!result.user||!result.token)return gate(false,'Sign in again.');
  followClock=true;identity=result.user;sessionKey=result.token;operatorName=identity.name;
  $('gate').hidden=true;$('gate').innerHTML='';$('main').hidden=$('links').hidden=false;
- $('user').textContent=operatorName+' · '+identity.role;$('manage').hidden=!identity.admin;
+ $('openEntry').innerHTML='<a href="#main">Shift entry & reports ↓</a>'; $('adminSettings').hidden=!identity.admin; $('user').textContent=operatorName+' · '+identity.role;$('manage').hidden=!identity.admin;
  await refresh()
 }
 async function task(fn){
@@ -506,11 +776,11 @@ $('dlg').addEventListener('close',()=>{if(!$('dlg').open)$('body').innerHTML=''}
 const gapKey='gap.p2.session.v1';
 function gapRead(){try{const s=JSON.parse(sessionStorage.getItem(gapKey));if(s&&s.until>Date.now()&&typeof s.token==='string')return s;sessionStorage.removeItem(gapKey)}catch{}return null}
 
-const shared=gapRead();
-if(shared&&!shared.token.startsWith('new.')&&new URLSearchParams(location.search).get('from')==='dashboard'){
+let lastClock=activeShift();setInterval(()=>{const next=activeShift();$('toDay').max=next.date;if(next.date!==lastClock.date||next.shift!==lastClock.shift){if($('toDay').value===lastClock.date){if($('fromDay').value===lastClock.date)$('fromDay').value=next.date;$('toDay').value=next.date;loadRange()}lastClock=next}},30000);overview();const shared=gapRead();
+if(shared&&!shared.token.startsWith('new.')){
  sessionKey=shared.token;
  rpc('me').then(({user})=>{if(gapRead()?.token!==shared.token||!user||user.pending||user.disabled)return gate();return enter({user,token:shared.token})}).catch(()=>gate(false,'Sign in to continue.'));
-}else gate();
+}
 
 if(new URLSearchParams(location.search).get('check')==='1'){
  const status=document.createElement('p');
